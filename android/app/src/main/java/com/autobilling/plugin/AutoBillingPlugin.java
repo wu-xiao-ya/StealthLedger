@@ -20,6 +20,7 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.autobilling.service.BillingAccessibilityService;
+import com.autobilling.service.BillingNotificationListener;
 import com.autobilling.service.BillingForegroundService;
 import com.autobilling.service.ClipboardMonitor;
 
@@ -54,6 +55,14 @@ public class AutoBillingPlugin extends Plugin {
     }
 
     // ===== Accessibility Service =====
+    private boolean hasService(String list, Class<?> service) {
+        if (list == null) return false;
+        ComponentName target = new ComponentName(getContext(), service);
+        for (String entry : list.split(":")) {
+            if (target.equals(ComponentName.unflattenFromString(entry))) return true;
+        }
+        return false;
+    }
 
     @PluginMethod
     public void isAccessibilityEnabled(PluginCall call) {
@@ -75,7 +84,7 @@ public class AutoBillingPlugin extends Plugin {
                 Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
             );
             if (services != null) {
-                serviceEnabled = services.toLowerCase().contains("autobilling");
+                serviceEnabled = hasService(services, BillingAccessibilityService.class);
             }
         }
 
@@ -100,7 +109,7 @@ public class AutoBillingPlugin extends Plugin {
             getContext().getContentResolver(),
             "enabled_notification_listeners"
         );
-        boolean enabled = listeners != null && listeners.contains("autobilling");
+        boolean enabled = hasService(listeners, BillingNotificationListener.class);
 
         JSObject ret = new JSObject();
         ret.put("enabled", enabled);
@@ -282,7 +291,7 @@ public class AutoBillingPlugin extends Plugin {
                 getContext().getContentResolver(),
                 "enabled_notification_listeners"
             );
-            boolean notifEnabled = listeners != null && listeners.contains("autobilling");
+            boolean notifEnabled = hasService(listeners, BillingNotificationListener.class);
             ret.put("notificationListener", notifEnabled);
         } catch (Exception e) {
             ret.put("notificationListener", false);
