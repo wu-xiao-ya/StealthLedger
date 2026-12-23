@@ -1,3 +1,4 @@
+import { Lens } from "./Lens";
 import { useState, useRef, useEffect } from "react";
 import {
   Eye,
@@ -106,20 +107,23 @@ export function Overview({ ctx }) {
     held = useRef(false);
   return (
     <>
-      <section className="summary">
+      <section className="summary balance">
         <button onClick={() => flip(!summary)}>
           <small>{summary ? "本月净流量" : "本月净支出"}</small>
           <strong>¥ {fmt(summary ? m.net : m.expense)}</strong>
         </button>
-        <button className="line" onClick={() => open("预算")}>
-          <span className="grow">收入 {fmt(m.income)}</span>
-          {limit
-            ? "预算" + (left < 0 ? "超出 " : "剩余 ") + fmt(Math.abs(left))
-            : "设置预算"}
-          <ChevronRight size={16} />
+        <button className="budgetLink" onClick={() => open("预算")}>
+          <span>
+            收入 <b>{fmt(m.income)}</b>
+          </span>
+          <span>
+            {limit ? (left < 0 ? "预算超出" : "预算剩余") : "预算"}{" "}
+            <b>{limit ? fmt(Math.abs(left)) : "未设置"}</b>
+            <ChevronRight size={14} />
+          </span>
         </button>
         {!!limit && (
-          <>
+          <div className="allowance">
             <progress
               max={ctx.hidden ? 1 : limit}
               value={ctx.hidden ? 0 : Math.max(0, m.expense)}
@@ -129,7 +133,7 @@ export function Overview({ ctx }) {
                 ? "日均可用 " + fmt(Math.floor(left / remaining))
                 : "月预算 " + fmt(limit)}
             </small>
-          </>
+          </div>
         )}
       </section>
       {ctx.active === false && (
@@ -143,47 +147,49 @@ export function Overview({ ctx }) {
           {pending.filter((t) => t.match || t.pending === "疑似重复").length} 笔
         </button>
       )}
-      <div className="chips">
-        <button onClick={() => open("周期账单")}>
-          <CalendarDays size={16} />
-          周期账单 {plans.length || ""}
-        </button>
-        {data.templates.map(({ entry, id }) => (
-          <button
-            key={id}
-            onPointerDown={() => {
-              held.current = false;
-              timer.current = setTimeout(() => {
-                held.current = true;
-                edit({ ...entry, date: today });
-              }, 520);
-            }}
-            onPointerCancel={() => clearTimeout(timer.current)}
-            onPointerUp={() => clearTimeout(timer.current)}
-            onClick={() => {
-              if (held.current) return;
-              const tx = {
-                ...entry,
-                id: uid(),
-                date: today,
-                time: new Date().toTimeString().slice(0, 5),
-              };
-              run(
-                () => save([["transactions", tx, "add"]]),
-                "已入账",
-                () => save([["transactions", tx.id, "delete"]]),
-              );
-            }}
-          >
-            {entry.merchant} {fmt(amount(entry))}
+      <Lens className="quick" id="quickLens">
+        <div className="chips">
+          <button onClick={() => open("周期账单")}>
+            <CalendarDays size={16} />
+            周期账单 {plans.length || ""}
           </button>
-        ))}
-        <button onClick={() => edit({ mode: "template" })}>
-          <Plus size={16} />
-          模板
-        </button>
-      </div>
-      <div className="line">
+          {data.templates.map(({ entry, id }) => (
+            <button
+              key={id}
+              onPointerDown={() => {
+                held.current = false;
+                timer.current = setTimeout(() => {
+                  held.current = true;
+                  edit({ ...entry, date: today });
+                }, 520);
+              }}
+              onPointerCancel={() => clearTimeout(timer.current)}
+              onPointerUp={() => clearTimeout(timer.current)}
+              onClick={() => {
+                if (held.current) return;
+                const tx = {
+                  ...entry,
+                  id: uid(),
+                  date: today,
+                  time: new Date().toTimeString().slice(0, 5),
+                };
+                run(
+                  () => save([["transactions", tx, "add"]]),
+                  "已入账",
+                  () => save([["transactions", tx.id, "delete"]]),
+                );
+              }}
+            >
+              {entry.merchant} {fmt(amount(entry))}
+            </button>
+          ))}
+          <button onClick={() => edit({ mode: "template" })}>
+            <Plus size={16} />
+            模板
+          </button>
+        </div>
+      </Lens>
+      <div className="line ticketHeading">
         <h2 className="grow">每日小票</h2>
         {groups.length > 1 && (
           <button onClick={() => setFan(!fan)}>{fan ? "列表" : "票扇"}</button>
@@ -223,18 +229,12 @@ export function Overview({ ctx }) {
 
 export function Calendar({ ctx }) {
   const { items, month, days, today, open, data, hidden } = ctx;
+  const grouped = groupBy(items, (t) => t.date);
   const [waves, wave] = useState([]);
   const start = (new Date(month + "-01T12:00").getDay() + 6) % 7;
-  const hour = new Date().getHours();
-  const grouped = groupBy(items, (r) => r.date);
   return (
     <>
-      <section
-        className={
-          "calendar " +
-          (hour < 6 || hour >= 19 ? "night" : hour < 11 ? "morning" : "")
-        }
-      >
+      <section className="calendar">
         {"一二三四五六日".split("").map((d) => (
           <small key={d}>{d}</small>
         ))}
@@ -439,8 +439,8 @@ export function Wallet({ ctx }) {
   const accounts = ctx.data.accounts;
   return (
     <>
-      <div className="line">
-        <div className="grow">
+      <div className="assets">
+        <div>
           <small>净资产</small>
           <h1>¥ {ctx.fmt(sum(accounts, (a) => balance(a, ctx.rows)))}</h1>
         </div>
@@ -448,23 +448,25 @@ export function Wallet({ ctx }) {
           <Plus />
         </button>
       </div>
-      <div className="chips">
-        {["转账", "还款", "周期账单"].map((s, i) => (
-          <button
-            key={s}
-            onClick={() =>
-              i === 2
-                ? ctx.open(s)
-                : ctx.edit({ type: i ? "repay" : "transfer" })
-            }
-          >
-            {s}
-          </button>
-        ))}
-      </div>
+      <Lens className="quick" id="walletLens">
+        <div className="chips">
+          {["转账", "还款", "周期账单"].map((s, i) => (
+            <button
+              key={s}
+              onClick={() =>
+                i === 2
+                  ? ctx.open(s)
+                  : ctx.edit({ type: i ? "repay" : "transfer" })
+              }
+            >
+              {s}
+            </button>
+          ))}
+        </div>
+      </Lens>
       <div className="deck">
         {accounts.map((a) => (
-          <Card key={a.id+String(ctx.hidden)} a={a} ctx={ctx} />
+          <Card key={a.id + String(ctx.hidden)} a={a} ctx={ctx} />
         ))}
       </div>
       {!accounts.length && (
@@ -544,7 +546,7 @@ export function Report({ ctx }) {
           <span>{category(id)?.name || "其他"}</span>
           <b>{fmt(n)}</b>
           <progress
-            style={{ accentColor: category(id)?.color }}
+            style={{ "--tint": category(id)?.color }}
             value={ctx.hidden ? 0 : Math.abs(n)}
             max={ctx.hidden ? 1 : max}
           />

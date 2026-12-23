@@ -80,10 +80,10 @@ export default function CategoryManager({ categories, transactions, onAdd, onUpd
   return (
     <div className="space-y-4">
       <div className="flex justify-between items-center">
-        <h3 className="text-sm font-semibold text-slate-700">管理分类</h3>
+        <h3 className="text-sm font-semibold text-[var(--ink)]">管理分类</h3>
         <button
           onClick={() => { resetForm(); setShowForm(true); }}
-          className="flex items-center gap-1.5 px-3 py-1.5 bg-indigo-500 text-white text-xs font-medium rounded-lg hover:bg-indigo-600"
+          className="flex items-center gap-1.5 px-3 py-1.5 primary text-sm"
         >
           <Plus className="w-3.5 h-3.5" /> 添加分类
         </button>
@@ -91,20 +91,20 @@ export default function CategoryManager({ categories, transactions, onAdd, onUpd
 
       {/* 添加/编辑表单 */}
       {showForm && (
-        <div className="bg-white rounded-2xl p-4 border border-slate-200 space-y-3">
+        <div className="py-2  space-y-3">
           <div className="flex gap-2">
             <input
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="分类名称"
-              className="flex-1 px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm"
+              className="flex-1 px-3 py-2 bg-[var(--field)]  rounded-lg text-sm"
               autoFocus
             />
             <select
               value={type}
               onChange={(e) => setType(e.target.value)}
-              className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm"
+              className="px-3 py-2 bg-[var(--field)]  rounded-lg text-sm"
             >
               <option value="expense">支出</option>
               <option value="income">收入</option>
@@ -112,7 +112,7 @@ export default function CategoryManager({ categories, transactions, onAdd, onUpd
           </div>
 
           <div>
-            <label className="text-xs text-slate-500 mb-1.5 block">图标</label>
+            <label className="text-xs text-[var(--sub)] mb-1.5 block">图标</label>
             <div className="flex flex-wrap gap-1.5">
               {ICON_OPTIONS.filter((i) => {
                 if (type === 'expense') return !['Briefcase', 'TrendingUp', 'PlusCircle'].includes(i.id);
@@ -122,7 +122,7 @@ export default function CategoryManager({ categories, transactions, onAdd, onUpd
                   key={opt.id}
                   onClick={() => setIcon(opt.id)}
                   className={`w-9 h-9 rounded-lg text-lg flex items-center justify-center
-                    ${icon === opt.id ? 'bg-indigo-100 ring-1 ring-indigo-300' : 'bg-slate-50 hover:bg-slate-100'}`}
+                    ${icon === opt.id ? 'bg-[var(--light)] ring-1 ring-[var(--accent)]' : 'bg-[var(--field)] hover:bg-[var(--field)]'}`}
                   title={opt.label}
                 >
                   {opt.emoji}
@@ -132,14 +132,14 @@ export default function CategoryManager({ categories, transactions, onAdd, onUpd
           </div>
 
           <div>
-            <label className="text-xs text-slate-500 mb-1.5 block">颜色</label>
+            <label className="text-xs text-[var(--sub)] mb-1.5 block">颜色</label>
             <div className="flex flex-wrap gap-1.5">
               {COLOR_OPTIONS.map((c) => (
                 <button
                   key={c}
                   onClick={() => setColor(c)}
                   className={`w-7 h-7 rounded-full border-2 transition-all
-                    ${color === c ? 'border-slate-800 scale-110' : 'border-transparent'}`}
+                    ${color === c ? 'border-[var(--ink)] scale-110' : 'border-transparent'}`}
                   style={{ backgroundColor: c }}
                 />
               ))}
@@ -155,7 +155,7 @@ export default function CategoryManager({ categories, transactions, onAdd, onUpd
             </button>
             <button
               onClick={resetForm}
-              className="px-4 py-2 bg-slate-100 text-slate-600 text-sm rounded-lg hover:bg-slate-200"
+              className="px-4 py-2 bg-[var(--field)] text-[var(--sub)] text-sm rounded-lg hover:bg-[var(--field)]"
             >
               <X className="w-4 h-4" />
             </button>
@@ -164,8 +164,8 @@ export default function CategoryManager({ categories, transactions, onAdd, onUpd
       )}
 
       {/* 支出分类 */}
-      <div className="bg-white rounded-2xl p-4">
-        <h4 className="text-xs font-medium text-slate-400 mb-3">支出分类</h4>
+      <div className="py-2">
+        <h4 className="text-xs font-medium text-[var(--sub)] mb-3">支出分类</h4>
         <div className="space-y-2">
           {expenseCats.map((cat) => (
             <CategoryRow key={cat.id} cat={cat} count={txCounts[cat.id] || 0} onEdit={startEdit} onDelete={onDelete} />
@@ -174,8 +174,8 @@ export default function CategoryManager({ categories, transactions, onAdd, onUpd
       </div>
 
       {/* 收入分类 */}
-      <div className="bg-white rounded-2xl p-4">
-        <h4 className="text-xs font-medium text-slate-400 mb-3">收入分类</h4>
+      <div className="py-2">
+        <h4 className="text-xs font-medium text-[var(--sub)] mb-3">收入分类</h4>
         <div className="space-y-2">
           {incomeCats.map((cat) => (
             <CategoryRow key={cat.id} cat={cat} count={txCounts[cat.id] || 0} onEdit={startEdit} onDelete={onDelete} />
@@ -199,13 +199,13 @@ function CategoryRow({ cat, count, onEdit, onDelete }) {
       <div className="w-10 h-10 rounded-xl flex items-center justify-center text-lg" style={{ backgroundColor: cat.color + '18' }}>
         {EMOJI_MAP[cat.icon] || '📌'}
       </div>
-      <span className="flex-1 text-sm text-slate-700 font-medium">{cat.name}
-      {count > 0 && <span className="ml-2 text-xs text-slate-400">({count} 笔)</span>}
+      <span className="flex-1 text-sm text-[var(--ink)] font-medium">{cat.name}
+      {count > 0 && <span className="ml-2 text-xs text-[var(--sub)]">({count} 笔)</span>}
       </span>
-      <button onClick={() => onEdit(cat)} className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-indigo-500">
+      <button onClick={() => onEdit(cat)} className="p-1.5 rounded-lg hover:bg-[var(--field)] text-[var(--sub)] hover:text-[var(--accent)]">
         <Pencil className="w-3.5 h-3.5" />
       </button>
-      <button onClick={() => onDelete(cat.id)} className="p-1.5 rounded-lg hover:bg-red-50 text-slate-400 hover:text-red-500">
+      <button onClick={() => onDelete(cat.id)} className="p-1.5 rounded-lg hover:bg-red-50 text-[var(--sub)] hover:text-red-500">
         <Trash2 className="w-3.5 h-3.5" />
       </button>
     </div>

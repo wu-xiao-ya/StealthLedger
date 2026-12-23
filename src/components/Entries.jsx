@@ -1,5 +1,16 @@
 import { useState } from "react";
 import {
+  Utensils,
+  ShoppingBag,
+  TrainFront,
+  Coffee,
+  HeartPulse,
+  House,
+  GraduationCap,
+  Gamepad2,
+  Zap,
+  Smartphone,
+  Briefcase,
   Delete,
   Trash2,
   ChevronDown,
@@ -19,6 +30,18 @@ import {
   sum,
   platform,
 } from "../services/ledger.js";
+const symbols = {
+  food: Utensils,
+  shopping: ShoppingBag,
+  transport: TrainFront,
+  entertainment: Gamepad2,
+  health: HeartPulse,
+  housing: House,
+  education: GraduationCap,
+  utilities: Zap,
+  communication: Smartphone,
+  salary: Briefcase,
+};
 export function Rows({ ctx, items }) {
   const [limit, more] = useState(50);
   const { edit, category, account, fmt } = ctx;
@@ -26,16 +49,16 @@ export function Rows({ ctx, items }) {
     <>
       {items.slice(0, limit).map((t) => {
         const incoming = ["income", "refund"].includes(t.type);
-        const Icon = incoming
-          ? ArrowDownLeft
-          : t.to
-            ? ArrowLeftRight
-            : ArrowUpRight;
+        const Icon =
+          (/咖啡/.test(t.merchant) ? Coffee : symbols[t.category]) ||
+          (incoming ? ArrowDownLeft : t.to ? ArrowLeftRight : ArrowUpRight);
         return (
           <button className="line" key={t.id} onClick={() => edit(t)}>
             <span
               className="mark"
-              style={{ color: category(t.category)?.color }}
+              style={{
+                "--tint": category(t.category)?.color || "var(--accent)",
+              }}
             >
               <Icon size={18} />
             </span>
@@ -72,7 +95,7 @@ export function Ticket({ ctx, date, items, expanded = false }) {
       >
         <ReceiptText size={20} />
         <strong className="grow">
-          {date.slice(5).replace("-", " / ")} · 周
+          {date === ctx.today ? "今天" : date.slice(5).replace("-", " / ")} · 周
           {"日一二三四五六"[new Date(date + "T12:00").getDay()]}
         </strong>
         <b>

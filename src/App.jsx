@@ -1,3 +1,4 @@
+import { Lens } from "./components/Lens";
 import { useState, useEffect, useMemo, useRef } from "react";
 import {
   House,
@@ -50,10 +51,10 @@ function Preferences({ ctx }) {
   const update = (key, value) =>
     run(async () => {
       await save([["settings", { key, value }]]);
-      if(key==="private") ctx.resetMask();
+      if (key === "private") ctx.resetMask();
     });
   return (
-    <div className="stack">
+    <div className="stack preferences">
       <label>
         外观
         <select
@@ -67,7 +68,7 @@ function Preferences({ ctx }) {
       </label>
       {Object.entries({
         still: "减少动态效果",
-        plain: "低功耗材质",
+        plain: "减少透明度与折射",
         private: "默认隐藏金额",
       }).map(([k, v]) => (
         <label className="line" key={k}>
@@ -162,7 +163,7 @@ function Sheet({ ctx, title, arg }) {
       return <Plans ctx={ctx} />;
     case "分类管理":
       return (
-        <div className="legacy">
+        <div>
           <CategoryManager
             categories={data.categories.filter((c) => !c.hidden)}
             transactions={rows}
@@ -182,7 +183,7 @@ function Sheet({ ctx, title, arg }) {
     case "预算":
       return (
         <>
-          <div className="legacy">
+          <div>
             <BudgetTracker
               budgets={data.budgets}
               categories={data.categories.filter((c) => !c.hidden)}
@@ -271,7 +272,7 @@ export default function App() {
       document.removeEventListener("visibilitychange", reset);
       media.removeEventListener("change", update);
     };
-  }, [options.private,fail]);
+  }, [options.private, fail]);
   useEffect(() => {
     document.body.style.overflow = sheet ? "hidden" : "";
   }, [sheet]);
@@ -343,53 +344,60 @@ export default function App() {
         (options.plain ? "plain" : "")
       }
     >
-      <main>
+      <main data-page={page}>
         <header className="line">
-          <h2 className="grow">{page ? tabs[page][0] : "影记"}</h2>
-          <button title="隐藏或显示金额" onClick={ctx.toggleHidden}>
-            {hidden ? <EyeOff /> : <Eye />}
-          </button>
-          <button title="搜索" onClick={() => open("全部流水")}>
-            <Magnifier />
-          </button>
-          <button title="设置" onClick={() => open("设置")}>
-            <Settings />
-          </button>
+          {page === 3 ? (
+            <h2 className="grow">钱包</h2>
+          ) : (
+            <Lens id="monthLens" className="date">
+              <button title="上月" onClick={() => shift(-1)}>
+                <ChevronLeft size={17} />
+              </button>
+              <button onClick={() => setMonth(today.slice(0, 7))}>
+                {year} 年 {m} 月
+              </button>
+              <button title="下月" onClick={() => shift(1)}>
+                <ChevronRight size={17} />
+              </button>
+            </Lens>
+          )}
+          <Lens id="toolsLens" className="tools">
+            <button title="隐藏或显示金额" onClick={ctx.toggleHidden}>
+              {hidden ? <EyeOff /> : <Eye />}
+            </button>
+            <button title="搜索" onClick={() => open("全部流水")}>
+              <Magnifier />
+            </button>
+            <button title="设置" onClick={() => open("设置")}>
+              <Settings />
+            </button>
+          </Lens>
         </header>
-        {page !== 3 && (
-          <div className="line date">
-            <button title="上月" onClick={() => shift(-1)}>
-              <ChevronLeft />
-            </button>
-            <button onClick={() => setMonth(today.slice(0, 7))}>
-              {year} 年 {m} 月
-            </button>
-            <button title="下月" onClick={() => shift(1)}>
-              <ChevronRight />
-            </button>
-          </div>
-        )}
         <Page ctx={ctx} />
       </main>
-      <nav>
-        {tabs.map(([title, Icon], i) => (
-          <button
-            key={title}
-            className={i === 2 ? "add" : ""}
-            aria-label={title}
-            aria-current={page === i}
-            onClick={() => {
-              if (i === 2) return ctx.edit();
-              scroll.current[page] = scrollY;
-              go(i);
-              requestAnimationFrame(() => scrollTo(0, scroll.current[i] || 0));
-            }}
-          >
-            <Icon size={i === 2 ? 28 : 21} />
-            {i !== 2 && title}
-          </button>
-        ))}
-      </nav>
+      <Lens className="dock" id="dockLens">
+        <nav style={{ "--page": page }}>
+          {tabs.map(([title, Icon], i) => (
+            <button
+              key={title}
+              className={i === 2 ? "add" : ""}
+              aria-label={title}
+              aria-current={page === i}
+              onClick={() => {
+                if (i === 2) return ctx.edit();
+                scroll.current[page] = scrollY;
+                go(i);
+                requestAnimationFrame(() =>
+                  scrollTo(0, scroll.current[i] || 0),
+                );
+              }}
+            >
+              <Icon size={i === 2 ? 28 : 21} />
+              {i !== 2 && title}
+            </button>
+          ))}
+        </nav>
+      </Lens>
       {sheet && (
         <div
           className="shade"

@@ -40,23 +40,23 @@ export default function BudgetTracker({ budgets, categories, onSetBudget, onDele
   return (
     <div className="space-y-4">
       <div className="flex justify-between items-center">
-        <h3 className="text-sm font-semibold text-slate-700">预算设置</h3>
+        <h3 className="text-sm font-semibold text-[var(--ink)]">预算设置</h3>
         <button
           onClick={() => setShowForm(true)}
-          className="flex items-center gap-1.5 px-3 py-1.5 bg-indigo-500 text-white text-xs font-medium rounded-lg hover:bg-indigo-600"
+          className="flex items-center gap-1.5 px-3 py-1.5 primary text-sm"
         >
           <Plus className="w-3.5 h-3.5" /> 添加预算
         </button>
       </div>
 
       {showForm && (
-        <div className="glass-card rounded-2xl p-4 space-y-3">
+        <div className="py-2 space-y-3">
           <div>
-            <label className="text-xs text-slate-500 mb-1 block">分类</label>
+            <label className="text-xs text-[var(--sub)] mb-1 block">分类</label>
             <select
               value={categoryId}
               onChange={(e) => setCategoryId(e.target.value)}
-              className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm"
+              className="w-full px-3 py-2 bg-[var(--field)]  rounded-lg text-sm"
             >
               <option value="">选择分类</option>
               {expenseCats.map((cat) => (
@@ -70,15 +70,15 @@ export default function BudgetTracker({ budgets, categories, onSetBudget, onDele
               <option value="monthly">每月</option>
               <option value="yearly">每年</option>
             </select>
-            <label className="text-xs text-slate-500 mb-1 block">预算金额</label>
+            <label className="text-xs text-[var(--sub)] mb-1 block">预算金额</label>
             <div className="relative">
-              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400">¥</span>
+              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--sub)]">¥</span>
               <input
                 type="number"
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
                 placeholder="0.00"
-                className="w-full pl-8 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm"
+                className="moneyField w-full pl-8 pr-4 py-2 bg-[var(--field)]  rounded-lg text-sm"
               />
             </div>
           </div>
@@ -92,7 +92,7 @@ export default function BudgetTracker({ budgets, categories, onSetBudget, onDele
             </button>
             <button
               onClick={() => setShowForm(false)}
-              className="px-4 py-2 bg-slate-100 text-slate-600 text-sm rounded-lg hover:bg-slate-200"
+              className="px-4 py-2 bg-[var(--field)] text-[var(--sub)] text-sm rounded-lg hover:bg-[var(--field)]"
             >
               取消
             </button>
@@ -100,9 +100,9 @@ export default function BudgetTracker({ budgets, categories, onSetBudget, onDele
         </div>
       )}
 
-      <div className="glass-card rounded-2xl p-4">
+      <div className="py-2">
         {budgets.length === 0 ? (
-          <div className="text-center py-8 text-slate-400 text-sm">
+          <div className="text-center py-8 text-[var(--sub)] text-sm">
             <span className="text-3xl block mb-2">💰</span>
             还没有设置任何预算
           </div>
@@ -116,12 +116,12 @@ export default function BudgetTracker({ budgets, categories, onSetBudget, onDele
                     {info.icon}
                   </div>
                   <div className="flex-1">
-                    <div className="text-sm font-medium text-slate-700">{info.name}</div>
-                    <div className="text-xs text-slate-400">{b.period === 'monthly' ? '每月' : '每年'}预算 ¥{b.amount}</div>
+                    <div className="text-sm font-medium text-[var(--ink)]">{info.name}</div>
+                    <div className="text-xs text-[var(--sub)]">{b.period === 'monthly' ? '每月' : '每年'}预算 ¥{b.amount}</div>
                   </div>
                   <button
                     onClick={() => onDeleteBudget(b.id)}
-                    className="p-1.5 rounded-lg hover:bg-red-50 text-slate-400 hover:text-red-500"
+                    className="p-1.5 rounded-lg hover:bg-red-50 text-[var(--sub)] hover:text-red-500"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
