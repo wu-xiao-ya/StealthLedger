@@ -1,0 +1,66 @@
+name: Offline APK
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci
+      - run: npm run cap-sync
+      - run: bash gradlew :app:assembleRelease
+        working-directory: android
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unsigned
+          path: android/app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 1
+  release:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: unsigned
+      - name: Sign and verify
+        env:
+          STORE: ${{ secrets.OFFLINE_JKS }}
+          PASS: ${{ secrets.OFFLINE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/build-tools/36.0.0:$PATH"
+          key="$RUNNER_TEMP/offline.jks"
+          trap 'rm -f "$key"' EXIT
+          umask 077
+          printf %s "$STORE" | base64 -d > "$key"
+          version=$(apkanalyzer manifest version-name app-release-unsigned.apk)
+          [[ "$version" =~ ^[0-9.]+-offline\.[0-9]+$ ]]
+          apk="StealthLedger-$version.apk"
+          apksigner sign --ks "$key" --ks-key-alias offline --ks-pass env:PASS --key-pass env:PASS --out "$apk" app-release-unsigned.apk
+          apksigner verify --print-certs "$apk" | tee certificate.txt
+          apkanalyzer manifest print "$apk" > manifest.xml
+          if grep -Eq 'android.permission.(INTERNET|ACCESS_NETWORK_STATE|ACCESS_WIFI_STATE)|android:(debuggable|usesCleartextTraffic|allowBackup)="true"' manifest.xml; then
+            exit 1
+          fi
+          sha256sum "$apk" > SHA256SUMS
+          echo "APK=$apk" >> "$GITHUB_ENV"
+          echo "TAG=v$version" >> "$GITHUB_ENV"
+      - name: Publish verified APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$TAG" "$APK" SHA256SUMS certificate.txt manifest.xml --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "影记离线版 $TAG" --notes "独立包名，可与原版并存。移除联网权限，禁用明文通信和应用备份。保留上游无障碍、通知和剪贴板识别逻辑。"
