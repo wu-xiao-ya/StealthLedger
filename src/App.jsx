@@ -1,315 +1,443 @@
-import { useState, useEffect } from 'react';
-import { Plus } from 'lucide-react';
-import * as XLSX from 'xlsx';
-import Layout from './components/Layout.jsx';
-import Dashboard from './components/Dashboard.jsx';
-import TransactionList from './components/TransactionList.jsx';
-import TransactionForm from './components/TransactionForm.jsx';
-import CategoryManager from './components/CategoryManager.jsx';
-import BudgetTracker from './components/BudgetTracker.jsx';
-import ImportModal from './components/ImportModal.jsx';
-import Settings from './components/Settings.jsx';
-import { useTransactions, useCategories, useBudgets } from './hooks/useData.js';
-import { initDefaultData, getAll, remove, add } from './services/db.js';
-import AutoBilling from './services/autoBilling.ts';
-import { CATEGORY_KEYWORDS, guessCategoryFromMerchant } from './constants/categories.js';
+import { useState, useEffect, useMemo, useRef } from "react";
+import {
+  House,
+  CalendarDays,
+  Wallet,
+  ChartNoAxesCombined,
+  Plus,
+  Settings,
+  Search as Magnifier,
+  Eye,
+  EyeOff,
+  ChevronLeft,
+  ChevronRight,
+  X,
+  Trash2,
+} from "lucide-react";
+import { useLedger, native } from "./hooks/useLedger";
+import bridge from "./services/autoBilling.ts";
+import {
+  booked,
+  localDay,
+  amount,
+  money,
+  totals,
+  cents,
+} from "./services/ledger";
+import {
+  Overview,
+  Calendar,
+  Wallet as Cards,
+  AccountEditor,
+  Plans,
+  Report,
+} from "./components/Views";
+import { Editor, Rows } from "./components/Entries";
+import { Search, DataTools } from "./components/DataTools";
+import CategoryManager from "./components/CategoryManager";
+import BudgetTracker from "./components/BudgetTracker";
+import pkg from "../package.json";
 
-function App() {
-  const [page, setPage] = useState('dashboard');
-  const [showForm, setShowForm] = useState(false);
-  const [showImport, setShowImport] = useState(false);
-  const [editingTx, setEditingTx] = useState(null);
-  const [initialized, setInitialized] = useState(false);
-  const [autoCaptureEnabled, setAutoCaptureEnabled] = useState(false);
-
-  const syncAutoCapturedTransactions = async () => {
-    const existingTx = await getAll("transactions");
-    try {
-      const result = await AutoBilling.getPendingTransactions();
-      if (result.transactions && result.transactions.length > 0) {
-        for (const tx of result.transactions) {
-          const isDup = existingTx.some(function(e) {
-            return Math.abs(Number(e.amount) - Number(tx.amount)) < 0.01 &&
-              e.platform === tx.platform &&
-              e.date === tx.date &&
-              e.time && tx.time &&
-              e.time.substring(0, 5) === tx.time.substring(0, 5);
-          });
-          if (isDup) continue;
-
-          const category = guessCategoryFromMerchant(tx.merchant);
-          await add('transactions', {
-            ...tx,
-            category,
-            source: 'auto',
-            type: tx.type || 'expense',
-            note: tx.note || '',
-          });
-        }
-        await AutoBilling.clearPendingTransactions();
-        await reload();
-        await reloadCats();
-      }
-    } catch (e) {}
-  };
-
-  useEffect(() => {
-    const interval = setInterval(syncAutoCapturedTransactions, 5000);
-    syncAutoCapturedTransactions();
-    return () => clearInterval(interval);
-  }, []);
-
-  useEffect(() => {
-    const checkStatus = async () => {
-      try {
-        const status = await AutoBilling.isAccessibilityEnabled();
-        setAutoCaptureEnabled(status.enabled);
-      } catch {}
-    };
-    checkStatus();
-    const interval = setInterval(checkStatus, 10000);
-    return () => clearInterval(interval);
-  }, []);
-
-
-
-  const {
-    transactions, loading, reload,
-    addTransaction, updateTransaction, deleteTransaction, deleteTransactions,
-  } = useTransactions();
-  const { categories, reload: reloadCats, addCategory, updateCategory, deleteCategory, getCategoryById } = useCategories();
-  const { budgets, setBudget, deleteBudget } = useBudgets();
-
-  useEffect(() => {
-    initDefaultData().then(() => {
-      reload();
-      reloadCats();
-      setInitialized(true);
+const tabs = [
+  ["概览", House, Overview],
+  ["日历", CalendarDays, Calendar],
+  ["记账", Plus],
+  ["钱包", Wallet, Cards],
+  ["报告", ChartNoAxesCombined, Report],
+];
+function Preferences({ ctx }) {
+  const { open, run, save, data, options } = ctx;
+  const update = (key, value) =>
+    run(async () => {
+      await save([["settings", { key, value }]]);
+      if(key==="private") ctx.resetMask();
     });
-  }, []);
-
-  useEffect(() => {
-    if (page === 'import') {
-      setShowImport(true);
-    }
-  }, [page]);
-
-  const handleSubmit = async (tx) => {
-    if (editingTx) {
-      await updateTransaction(tx);
-    } else {
-      await addTransaction(tx);
-    }
-    setShowForm(false);
-    setEditingTx(null);
-  };
-
-  const handleEdit = (tx) => {
-    setEditingTx(tx);
-    setShowForm(true);
-  };
-
-  const handleChangeCategory = async (txId, newCatId) => {
-    const tx = transactions.find(t => t.id === txId);
-    if (tx) {
-      await updateTransaction({ ...tx, category: newCatId });
-    }
-  };
-
-  const handleChangeType = async (txId, newType) => {
-    const tx = transactions.find(t => t.id === txId);
-    if (tx && tx.type !== newType) {
-      await updateTransaction({ ...tx, type: newType });
-    }
-  };
-
-  const handleDelete = async (id) => {
-    if (confirm('确定要删除这笔交易记录吗？')) {
-      await deleteTransaction(id);
-    }
-  };
-
-  const handleImport = async (txs) => {
-    for (const tx of txs) {
-      await addTransaction(tx);
-    }
-    setShowImport(false);
-    setPage('transactions');
-  };
-
-  const handleExport = async () => {
-    let txs = [];
-    try {
-      txs = await getAll('transactions');
-      if (txs.length === 0) {
-        alert('没有可导出的交易数据');
-        return;
-      }
-    } catch (e) {
-      alert('导出失败：无法读取数据');
-      return;
-    }
-
-    const sorted = [...txs].sort((a, b) => b.date.localeCompare(a.date));
-    const rows = sorted.map((t) => {
-      const cat = getCategoryById(t.category);
-      return {
-        '日期': t.date,
-        '时间': t.time || '',
-        '类型': t.type === 'expense' ? '支出' : '收入',
-        '分类': cat.name,
-        '商户': t.merchant,
-        '金额': t.amount,
-        '备注': t.note || '',
-        '来源': t.source === 'auto' ? '自动捕获' : t.platform === 'alipay' ? '支付宝' : t.platform === 'wechat' ? '微信' : '手动录入',
-      };
-    });
-
-    const filename = '影记_账单_' + new Date().toISOString().split('T')[0] + '.xlsx';
-
-    try {
-      const ws = XLSX.utils.json_to_sheet(rows);
-      ws['!cols'] = [
-        { wch: 12 }, { wch: 8 }, { wch: 6 }, { wch: 8 },
-        { wch: 18 }, { wch: 10 }, { wch: 20 }, { wch: 10 },
-      ];
-      const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, ws, '账单记录');
-      const wbout = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
-      const blob = new Blob([wbout], { type: 'application/octet-stream' });
-      const url = URL.createObjectURL(blob);
-
-      let exported = false;
-      try {
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = filename;
-        a.style.display = 'none';
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        exported = true;
-      } catch {}
-
-      if (!exported) {
-        try {
-          window.open(url, '_blank');
-          exported = true;
-        } catch {}
-      }
-
-      if (!exported) {
-        try {
-          const csvFallback = sorted.map((t) => {
-            const cat = getCategoryById(t.category);
-            return t.date + ',' + (t.time || '') + ',' + (t.type === 'expense' ? '支出' : '收入') + ',' + cat.name + ',' + t.merchant + ',' + t.amount + ',' + (t.note || '') + ',' + t.source;
-          }).join('\n');
-          await navigator.clipboard.writeText('\uFEFF' + '日期,时间,类型,分类,商户,金额,备注,来源\n' + csvFallback);
-          alert('Excel 导出不支持当前环境，数据已复制到剪贴板');
-        } catch {}
-      }
-
-      setTimeout(() => { try { URL.revokeObjectURL(url); } catch {} }, 60000);
-    } catch (e) {
-      console.error('Export error:', e);
-      alert('导出失败，请重试');
-    }
-  };
-
-  const handleClearAll = async () => {
-    const txs = await getAll('transactions');
-    for (const tx of txs) {
-      await remove('transactions', tx.id);
-    }
-    await reload();
-  };
-
-  if (!initialized) {
-    return (
-      <div className="h-screen flex items-center justify-center bg-gradient-to-br from-slate-50 to-slate-100">
-        <div className="text-center">
-          <div className="w-10 h-10 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin mx-auto mb-3" />
-          <p className="text-sm text-slate-500">正在初始化...</p>
-        </div>
-      </div>
-    );
-  }
-
   return (
-    <Layout activePage={page} onNavigate={setPage} pageKey={page}>
-      {page === 'dashboard' && (
-        <Dashboard
-          transactions={transactions}
-          categories={categories}
-          getCategoryById={getCategoryById}
-          budgets={budgets}
-        />
-      )}
-
-      {page === 'transactions' && (
-        <TransactionList
-          transactions={transactions}
-          categories={categories}
-          getCategoryById={getCategoryById}
-          onEdit={handleEdit}
-          onDelete={handleDelete}
-          onBatchDelete={deleteTransactions}
-          onChangeCategory={handleChangeCategory}
-          onChangeType={handleChangeType}
-        />
-      )}
-
-      {page === 'categories' && (
-        <CategoryManager
-          categories={categories}
-          transactions={transactions}
-          onAdd={addCategory}
-          onUpdate={updateCategory}
-          onDelete={deleteCategory}
-        />
-      )}
-
-      {page === 'budget' && (
-        <BudgetTracker
-          budgets={budgets}
-          categories={categories}
-          onSetBudget={setBudget}
-          onDeleteBudget={deleteBudget}
-        />
-      )}
-
-      {page === 'settings' && (
-        <Settings onExport={handleExport} onClearAll={handleClearAll} autoCaptureEnabled={autoCaptureEnabled} />
-      )}
-
-      {showImport && (
-        <ImportModal
-          onImport={handleImport}
-          onClose={() => { setShowImport(false); setPage('dashboard'); }}
-        />
-      )}
-
-      {page !== 'categories' && page !== 'budget' && page !== 'settings' && (
-        <button
-          onClick={() => { setEditingTx(null); setShowForm(true); }}
-          className="fixed bottom-6 right-6 w-14 h-14 bg-gradient-to-br from-indigo-500 to-violet-500 animate-slideUp-sm hover:from-indigo-600 hover:to-violet-600 text-white
-            rounded-2xl shadow-lg shadow-indigo-200 flex items-center justify-center
-            transition-all hover:scale-105 active:scale-95 z-40"
+    <div className="stack">
+      <label>
+        外观
+        <select
+          value={options.theme || "system"}
+          onChange={(e) => update("theme", e.target.value)}
         >
-          <Plus className="w-6 h-6" />
+          <option value="system">跟随系统</option>
+          <option value="light">浅色</option>
+          <option value="dark">深色</option>
+        </select>
+      </label>
+      {Object.entries({
+        still: "减少动态效果",
+        plain: "低功耗材质",
+        private: "默认隐藏金额",
+      }).map(([k, v]) => (
+        <label className="line" key={k}>
+          <span className="grow">{v}</span>
+          <input
+            type="checkbox"
+            checked={!!options[k]}
+            onChange={(e) => update(k, e.target.checked)}
+          />
+        </label>
+      ))}
+      {["全部流水", "导入与备份", "分类管理", "预算", "周期账单"].map((s) => (
+        <button key={s} onClick={() => open(s)}>
+          {s}
+          <ChevronRight size={16} />
         </button>
+      ))}
+      {data.templates.map((t) => (
+        <button
+          key={t.id}
+          onClick={() =>
+            confirm("移除此模板？") &&
+            run(() => save([["templates", t.id, "delete"]]))
+          }
+        >
+          {t.entry.merchant}
+          <Trash2 size={16} />
+        </button>
+      ))}
+      {native && (
+        <>
+          <h2>自动记账</h2>
+          <small>微信与支付宝 · 无障碍{ctx.active ? "已开启" : "未开启"}</small>
+          {Object.entries({
+            openAccessibilitySettings: "无障碍服务",
+            openNotificationListenerSettings: "通知访问",
+            requestIgnoreBatteryOptimizations: "电池优化",
+            openAutoStartSettings: "自启动",
+            openAppSystemSettings: "应用信息",
+          }).map(([key, title]) => (
+            <button key={key} onClick={() => run(() => bridge[key]())}>
+              {title}
+              <ChevronRight size={16} />
+            </button>
+          ))}
+        </>
       )}
-
-      {showForm && (
-        <TransactionForm
-          categories={categories}
-          onSubmit={handleSubmit}
-          onClose={() => { setShowForm(false); setEditingTx(null); }}
-          editingTx={editingTx}
-        />
-      )}
-    </Layout>
+      <small>影记离线版 · {pkg.version}</small>
+    </div>
   );
 }
-
-export default App;
+function Sheet({ ctx, title, arg }) {
+  const { data, rows, save, run, fmt, edit } = ctx;
+  const cat = (c) => run(() => save([["categories", c]]));
+  switch (title) {
+    case "设置":
+      return <Preferences ctx={ctx} />;
+    case "记账":
+    case "账单详情":
+      return <Editor ctx={ctx} initial={arg} />;
+    case "待核对":
+      return <Rows ctx={ctx} items={rows.filter((t) => t.pending)} />;
+    case "全部流水":
+      return <Search ctx={ctx} filter={arg} />;
+    case "导入与备份":
+      return <DataTools ctx={ctx} />;
+    case "当日账单":
+      return (
+        <>
+          <h2>{arg}</h2>
+          <Rows
+            ctx={ctx}
+            items={rows.filter((t) => t.date === arg && !t.pending)}
+          />
+          <button
+            className="primary"
+            onClick={() =>
+              arg > ctx.today
+                ? edit({ date: arg, mode: "remind" })
+                : edit({ date: arg })
+            }
+          >
+            {arg > ctx.today ? "计划账单" : "补记一笔"}
+          </button>
+        </>
+      );
+    case "新增账户":
+    case "添加账户":
+    case "编辑账户":
+      return <AccountEditor ctx={ctx} account={arg} />;
+    case "周期账单":
+      return <Plans ctx={ctx} />;
+    case "分类管理":
+      return (
+        <div className="legacy">
+          <CategoryManager
+            categories={data.categories.filter((c) => !c.hidden)}
+            transactions={rows}
+            onAdd={cat}
+            onUpdate={cat}
+            onDelete={(id) => cat({ ...ctx.category(id), hidden: true })}
+          />
+          {data.categories
+            .filter((c) => c.hidden)
+            .map((c) => (
+              <button key={c.id} onClick={() => cat({ ...c, hidden: false })}>
+                恢复 {c.name}
+              </button>
+            ))}
+        </div>
+      );
+    case "预算":
+      return (
+        <>
+          <div className="legacy">
+            <BudgetTracker
+              budgets={data.budgets}
+              categories={data.categories.filter((c) => !c.hidden)}
+              onSetBudget={(b) =>
+                run(() => {
+                  cents(b.amount);
+                  return save([["budgets", b]]);
+                })
+              }
+              onDeleteBudget={(id) =>
+                run(() => save([["budgets", id, "delete"]]))
+              }
+            />
+          </div>
+          {data.budgets.map((b) => {
+            const prefix =
+              b.period === "monthly" ? ctx.month : ctx.month.slice(0, 4);
+            const left =
+              amount(b) -
+              totals(
+                rows.filter(
+                  (r) =>
+                    r.date.startsWith(prefix) && r.category === b.categoryId,
+                ),
+              ).expense;
+            return (
+              <p key={b.id} className={left < 0 ? "danger" : ""}>
+                {ctx.category(b.categoryId)?.name} · {prefix}{" "}
+                {left < 0 ? "超支" : "剩余"} {fmt(Math.abs(left))}
+              </p>
+            );
+          })}
+        </>
+      );
+  }
+}
+export default function App() {
+  const ledger = useLedger(),
+    { data, error, fail } = ledger;
+  const today = localDay();
+  const [month, setMonth] = useState(today.slice(0, 7)),
+    [page, go] = useState(0),
+    [sheet, setSheet] = useState(null);
+  const [toast, notify] = useState(null),
+    [mask, hide] = useState(null),
+    [dark, setDark] = useState(
+      matchMedia("(prefers-color-scheme:dark)").matches,
+    );
+  const lock = useRef(false),
+    scroll = useRef([]),
+    timer = useRef();
+  const options = useMemo(
+    () => Object.fromEntries(data?.settings.map((s) => [s.key, s.value]) || []),
+    [data],
+  );
+  const rows = useMemo(
+    () =>
+      [...(data?.transactions || [])].sort((a, b) =>
+        (b.date + b.time).localeCompare(a.date + a.time),
+      ),
+    [data],
+  );
+  const items = useMemo(
+    () => rows.filter((t) => booked(t) && t.date.startsWith(month)),
+    [month, rows],
+  );
+  const hidden = mask ?? options.private ?? false;
+  useEffect(() => {
+    const media = matchMedia("(prefers-color-scheme:dark)");
+    const update = () => setDark(media.matches);
+    const back = () => {
+      setSheet(null);
+      fail("");
+    };
+    const reset = () => {
+      if (document.hidden) {
+        hide((v) => (v === true ? true : null));
+        if (options.private) setSheet(null);
+      }
+    };
+    window.addEventListener("popstate", back);
+    document.addEventListener("visibilitychange", reset);
+    media.addEventListener("change", update);
+    return () => {
+      window.removeEventListener("popstate", back);
+      document.removeEventListener("visibilitychange", reset);
+      media.removeEventListener("change", update);
+    };
+  }, [options.private,fail]);
+  useEffect(() => {
+    document.body.style.overflow = sheet ? "hidden" : "";
+  }, [sheet]);
+  if (!data) return <main>{error || "影记 · 正在读取账本"}</main>;
+  function open(title, arg) {
+    if (hidden && ["编辑账户", "预算", "导入与备份"].includes(title))
+      return fail("请先显示金额");
+    if (!sheet) history.pushState({ sheet: true }, "");
+    fail("");
+    setSheet({ title, arg, key: Date.now() });
+  }
+  function close() {
+    setSheet(null);
+    if (history.state?.sheet) history.back();
+  }
+  async function run(action, message, undo) {
+    if (lock.current) return;
+    lock.current = true;
+    fail("");
+    try {
+      await action();
+      if (message) {
+        notify({ message, undo });
+        clearTimeout(timer.current);
+        timer.current = setTimeout(() => notify(null), 3800);
+      }
+    } catch (e) {
+      fail(e.message || "保存失败");
+    } finally {
+      lock.current = false;
+    }
+  }
+  const [year, m] = month.split("-").map(Number);
+  const shift = (n) =>
+    setMonth(localDay(new Date(year, m - 1 + n, 1)).slice(0, 7));
+  const ctx = {
+    ...ledger,
+    data,
+    items,
+    today,
+    rows,
+    options,
+    month,
+    days: new Date(year, m, 0).getDate(),
+    open,
+    close,
+    run,
+    hidden,
+    toggleHidden: () => hide(!hidden),
+    resetMask: () => hide(null),
+    fmt: (n) => (hidden ? "••••" : money(n)),
+    edit: (t) =>
+      hidden && t?.id
+        ? fail("请先显示金额再编辑账单")
+        : open(t?.id ? "账单详情" : "记账", t),
+    account: (id) => data.accounts.find((a) => a.id === id),
+    category: (id) => data.categories.find((c) => c.id === id),
+  };
+  const Page = tabs[page][2];
+  return (
+    <div
+      className={
+        "app " +
+        (options.theme === "dark" ||
+        ((!options.theme || options.theme === "system") && dark)
+          ? "dark "
+          : "") +
+        (options.still ? "still " : "") +
+        (options.plain ? "plain" : "")
+      }
+    >
+      <main>
+        <header className="line">
+          <h2 className="grow">{page ? tabs[page][0] : "影记"}</h2>
+          <button title="隐藏或显示金额" onClick={ctx.toggleHidden}>
+            {hidden ? <EyeOff /> : <Eye />}
+          </button>
+          <button title="搜索" onClick={() => open("全部流水")}>
+            <Magnifier />
+          </button>
+          <button title="设置" onClick={() => open("设置")}>
+            <Settings />
+          </button>
+        </header>
+        {page !== 3 && (
+          <div className="line date">
+            <button title="上月" onClick={() => shift(-1)}>
+              <ChevronLeft />
+            </button>
+            <button onClick={() => setMonth(today.slice(0, 7))}>
+              {year} 年 {m} 月
+            </button>
+            <button title="下月" onClick={() => shift(1)}>
+              <ChevronRight />
+            </button>
+          </div>
+        )}
+        <Page ctx={ctx} />
+      </main>
+      <nav>
+        {tabs.map(([title, Icon], i) => (
+          <button
+            key={title}
+            className={i === 2 ? "add" : ""}
+            aria-label={title}
+            aria-current={page === i}
+            onClick={() => {
+              if (i === 2) return ctx.edit();
+              scroll.current[page] = scrollY;
+              go(i);
+              requestAnimationFrame(() => scrollTo(0, scroll.current[i] || 0));
+            }}
+          >
+            <Icon size={i === 2 ? 28 : 21} />
+            {i !== 2 && title}
+          </button>
+        ))}
+      </nav>
+      {sheet && (
+        <div
+          className="shade"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) close();
+          }}
+        >
+          <section
+            key={sheet.key}
+            className="sheet"
+            role="dialog"
+            aria-modal="true"
+            aria-label={sheet.title}
+          >
+            <header className="line">
+              <h2 className="grow">{sheet.title}</h2>
+              <button title="关闭" onClick={close}>
+                <X />
+              </button>
+            </header>
+            <Sheet ctx={ctx} {...sheet} />
+          </section>
+        </div>
+      )}
+      {(toast || error) && (
+        <aside className="toast" role="status">
+          {error || toast.message}
+          {!error && toast.undo && (
+            <button
+              onClick={() => {
+                run(toast.undo);
+                notify(null);
+              }}
+            >
+              撤销
+            </button>
+          )}
+          <button
+            title="关闭提示"
+            onClick={() => {
+              fail("");
+              notify(null);
+            }}
+          >
+            <X size={16} />
+          </button>
+        </aside>
+      )}
+    </div>
+  );
+}

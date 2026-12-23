@@ -26,9 +26,6 @@ public class BillingForegroundService extends Service {
 
     public static boolean isRunning = false;
     private PowerManager.WakeLock wakeLock;
-    private Handler keepAliveHandler;
-    private Runnable keepAliveRunnable;
-    private static final long SELF_CHECK_INTERVAL_MS = 60 * 1000; // 1 minute
 
     @Override
     public void onCreate() {
@@ -36,9 +33,7 @@ public class BillingForegroundService extends Service {
         Log.i(TAG, "Foreground service created");
         createNotificationChannel();
         acquireWakeLock();
-        ClipboardMonitor.getInstance(this).startMonitoring();
         isRunning = true;
-        startSelfCheckLoop();
     }
 
     @Override
@@ -109,37 +104,13 @@ public class BillingForegroundService extends Service {
         }
     }
 
-    // Self-check loop: every 60s verify clipboard monitor is running
-    private void startSelfCheckLoop() {
-        keepAliveHandler = new Handler(Looper.getMainLooper());
-        keepAliveRunnable = new Runnable() {
-            @Override
-            public void run() {
-                try {
-                    if (!ClipboardMonitor.getInstance(BillingForegroundService.this).isMonitoring()) {
-                        Log.w(TAG, "Clipboard monitor not running, restarting");
-                        ClipboardMonitor.getInstance(BillingForegroundService.this).startMonitoring();
-                    }
-                } catch (Exception e) {
-                    Log.w(TAG, "Self-check error", e);
-                }
-                keepAliveHandler.postDelayed(this, SELF_CHECK_INTERVAL_MS);
-            }
-        };
-        keepAliveHandler.postDelayed(keepAliveRunnable, SELF_CHECK_INTERVAL_MS);
-    }
-
     @Override
     public void onDestroy() {
         Log.w(TAG, "Foreground service destroyed, scheduling restart");
         isRunning = false;
         releaseWakeLock();
-        if (keepAliveHandler != null && keepAliveRunnable != null) {
-            keepAliveHandler.removeCallbacks(keepAliveRunnable);
-        }
-        try {
-            ClipboardMonitor.getInstance(this).stopMonitoring();
-        } catch (Exception ignored) {}
+
+
 
         // Multiple restart mechanisms
         scheduleRestart();

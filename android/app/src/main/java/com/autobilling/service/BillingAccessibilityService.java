@@ -55,96 +55,32 @@ public class BillingAccessibilityService extends AccessibilityService {
     public static final String ACTION_TRANSACTION_CAPTURED = "com.autobilling.TRANSACTION_CAPTURED";
     public static final String EXTRA_TRANSACTION_DATA = "transaction_data";
 
-    private String lastAmount = "";
-    private long lastCaptureTime = 0;
-    private static final long DEBOUNCE_MS = 8000; // Reduced from 10s to 8s
-
-    // Track consecutive empty reads to avoid processing non-payment pages
-    private int emptyReadCount = 0;
+    private String visiblePayment = "";
 
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
-        String packageName = event.getPackageName() != null ? event.getPackageName().toString() : "";
-
-        int eventType = event.getEventType();
-
-        // Only analyze on window state changes (new screen appears)
-        if (eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-            return;
-        }
-
-        AccessibilityNodeInfo rootNode = getRootInActiveWindow();
-        if (rootNode == null) return;
-
+        String pkg = String.valueOf(event.getPackageName());
+        if (!ALIPAY_PACKAGE.equals(pkg) && !WECHAT_PACKAGE.equals(pkg)) return;
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (root == null) return;
         try {
-            TransactionInfo info = null;
-            String pageText = getAllText(rootNode).toLowerCase(Locale.getDefault());
-
-            // UNIVERSAL DETECTION: any screen with ¥/￥ + payment context
-            // This catches payment screens from ANY app, not just whitelisted ones
-            boolean hasYuanSymbol = pageText.contains("\u00a5") || pageText.contains("\uffe5");
-            boolean hasPaymentKeyword = containsAny(pageText,
-                "\u652f\u4ed8", "\u4ed8\u6b3e", "\u6263\u6b3e",
-                "\u6d88\u8d39", "\u8f6c\u8d26", "\u5546\u6237\u626b\u7801",
-                "\u6210\u529f", "\u5df2\u652f\u4ed8", "\u5df2\u4ed8\u6b3e",
-                "\u5b8c\u6210", "\u4ea4\u6613\u8be6\u60c5", "\u8ba2\u5355\u8be6\u60c5",
-                "\u81ea\u52a8\u6263\u6b3e", "\u514d\u5bc6\u652f\u4ed8", "\u5df2\u6263\u6b3e",
-                "\u884c\u7a0b", "\u4e58\u8f66", "\u51fa\u884c", "\u5730\u94c1",
-                "\u516c\u4ea4", "\u5148\u4e58\u540e\u4ed8",
-                "\u9000\u6b3e", "\u5df2\u9000\u6b3e", "\u53d6\u6d88");
-
-            // Exclude known non-payment screens
-            boolean isExcluded = containsAny(pageText,
-                "\u767b\u5f55", "\u6ce8\u518c", "\u8d26\u53f7",
-                "\u5bc6\u7801", "\u9a8c\u8bc1\u7801",
-                "\u4fee\u6539\u5bc6\u7801", "\u627e\u56de\u5bc6\u7801");
-
-            if (!isExcluded && hasYuanSymbol && hasPaymentKeyword) {
-                // Universal match — try extracting from ANY app
-                info = extractTransactionInfo(rootNode, packageName);
-                if (info != null && info.amount > 0) {
-                    Log.d(TAG, "Universal capture from " + packageName + ": " + info.merchant + " \u00a5" + info.amount);
-                }
+            if (!pkg.contentEquals(String.valueOf(root.getPackageName()))) return;
+            String text = getAllText(root);
+            if (text.isEmpty()) return;
+            if (!containsAny(text, "支付成功", "付款成功", "交易成功", "支付完成", "扣款成功")
+                    || containsAny(text, "验证码", "密码", "退款", "取消支付", "支付失败", "等待付款", "聊天记录")) {
+                visiblePayment = "";
+                return;
             }
-
-            // If universal detection didn't work, try specific app strategies
-            if (info == null && isPaymentApp(packageName)) {
-                // Strategy 1: Payment success pages
-                if (isPaymentSuccessPage(rootNode, packageName)) {
-                    info = extractTransactionInfo(rootNode, packageName);
-                }
-                // Strategy 2: Payment confirmation/processing pages
-                if (info == null && isPaymentConfirmPage(rootNode, packageName)) {
-                    info = extractTransactionInfo(rootNode, packageName);
-                }
-                // Strategy 3: Transfer pages
-                if (info == null && isTransferPage(rootNode, packageName)) {
-                    info = extractTransactionInfo(rootNode, packageName);
-                }
-                // Strategy 4: Order/payment detail pages
-                if (info == null && isOrderDetailPage(rootNode, packageName)) {
-                    info = extractTransactionInfo(rootNode, packageName);
-                }
-                // Strategy 5: Refund/cancellation pages
-                if (info == null && isRefundPage(rootNode, packageName)) {
-                    info = extractTransactionInfo(rootNode, packageName);
-                    if (info != null) info.type = "income";
-                }
-            }
-
-            if (info != null && info.amount > 0) {
-                String amountKey = packageName + ":" + info.amount;
-                long now = System.currentTimeMillis();
-                if (!amountKey.equals(lastAmount) || (now - lastCaptureTime) > DEBOUNCE_MS) {
-                    lastAmount = amountKey;
-                    lastCaptureTime = now;
-                    broadcastTransaction(info);
-                    Log.i(TAG, "Captured: " + info.merchant + " \u00a5" + info.amount
-                        + " [scenario=" + info.scenario + "]");
-                }
+            TransactionInfo info = extractTransactionInfo(root, pkg);
+            if (info == null) return;
+            String key = pkg + ":" + root.getWindowId() + ":" + info.amount + ":" + info.merchant;
+            if (!key.equals(visiblePayment)) {
+                visiblePayment = key;
+                broadcastTransaction(info);
             }
         } finally {
-            rootNode.recycle();
+            root.recycle();
         }
     }
 
@@ -180,16 +116,10 @@ public class BillingAccessibilityService extends AccessibilityService {
     public void onServiceConnected() {
         super.onServiceConnected();
         AccessibilityServiceInfo info = new AccessibilityServiceInfo();
-        info.eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
-                        | AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
-                        | AccessibilityEvent.TYPE_VIEW_CLICKED
-                        | AccessibilityEvent.TYPE_VIEW_SCROLLED;
+        info.eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED | AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED;
+        info.packageNames = new String[]{WECHAT_PACKAGE, ALIPAY_PACKAGE};
         info.feedbackType = AccessibilityServiceInfo.FEEDBACK_GENERIC;
-        info.flags = AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
-                   | AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
-                   | AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
-                   | AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS;
-        info.notificationTimeout = 50; // Faster response (was 100)
+        info.notificationTimeout = 120;
         setServiceInfo(info);
         isServiceRunning = true;
 
@@ -203,162 +133,6 @@ public class BillingAccessibilityService extends AccessibilityService {
         }
 
         Log.i(TAG, "Accessibility service connected with enhanced detection");
-    }
-
-    private boolean isPaymentApp(String packageName) {
-        return ALIPAY_PACKAGE.equals(packageName)
-            || WECHAT_PACKAGE.equals(packageName)
-            || UNIONPAY_PACKAGE.equals(packageName)
-            || DIDI_PACKAGE.equals(packageName)
-            || DIDI_GLOBAL_PACKAGE.equals(packageName);
-    }
-
-    // ===== Payment success page detection (existing, improved) =====
-    private boolean isPaymentSuccessPage(AccessibilityNodeInfo root, String packageName) {
-        String pageText = getAllText(root);
-
-        // Exclude history/bill list pages
-        if (isHistoryPage(pageText)) return false;
-
-        // Universal payment success indicators
-        if (containsAny(pageText,
-            "\u652f\u4ed8\u6210\u529f", "\u4ed8\u6b3e\u6210\u529f",
-            "\u4ea4\u6613\u6210\u529f", "\u8ba2\u5355\u6210\u529f",
-            "\u5df2\u652f\u4ed8", "\u5df2\u4ed8\u6b3e",
-            "\u652f\u4ed8\u5b8c\u6210", "\u4ed8\u6b3e\u5b8c\u6210",
-            "\u4ed8\u6b3e\u7ed3\u679c", "\u6210\u529f\u652f\u4ed8")
-            && hasVisibleAmount(pageText)) {
-            return true;
-        }
-
-        if (ALIPAY_PACKAGE.equals(packageName)) {
-            // 瀹屾垚 button + amount (Alipay success often shows just 瀹屾垚)
-            if (containsAny(pageText, "\u5b8c\u6210") && hasVisibleAmount(pageText)) return true;
-            // Payment receipt / detail page
-            if (containsAny(pageText, "\u4ea4\u6613\u8be6\u60c5", "\u4ed8\u6b3e\u8be6\u60c5",
-                "\u8ba2\u5355\u8be6\u60c5") && hasVisibleAmount(pageText)) return true;
-            // Any Alipay page with 楼 amount + payment context
-            if (hasVisibleAmount(pageText) && containsAny(pageText,
-                "\u652f\u4ed8\u5b9d", "\u4ed8\u6b3e", "\u6263\u6b3e")) return true;
-        }
-
-        if (WECHAT_PACKAGE.equals(packageName)) {
-            // Payment receipt / detail
-            if (containsAny(pageText, "\u4ed8\u6b3e\u8be6\u60c5", "\u4ea4\u6613\u8be6\u60c5",
-                "\u5fae\u4fe1\u652f\u4ed8") && hasVisibleAmount(pageText)) return true;
-            // Any WeChat page with 楼 amount
-            if (hasVisibleAmount(pageText) && containsAny(pageText, "\u5fae\u4fe1")) return true;
-        }
-
-        if (UNIONPAY_PACKAGE.equals(packageName)) {
-            return containsAny(pageText,
-                "\u4ea4\u6613\u6210\u529f", "\u652f\u4ed8\u6210\u529f",
-                "\u4ed8\u6b3e\u6210\u529f")
-                && containsAny(pageText, "\u00a5", "\uffe5");
-        }
-
-        return false;
-    }
-
-    // ===== Payment confirmation/processing page =====
-    private boolean isPaymentConfirmPage(AccessibilityNodeInfo root, String packageName) {
-        String pageText = getAllText(root);
-        if (isHistoryPage(pageText)) return false;
-
-        // Look for the "payment in progress" or "confirm payment" pages
-        // These pages show the amount before final confirmation
-        if (ALIPAY_PACKAGE.equals(packageName)) {
-            return containsAny(pageText,
-                "\u786e\u8ba4\u4ed8\u6b3e", "\u786e\u8ba4\u652f\u4ed8",
-                "\u8bf7\u786e\u8ba4\u4ed8\u6b3e", "\u8bf7\u786e\u8ba4\u652f\u4ed8",
-                "\u7acb\u5373\u4ed8\u6b3e", "\u7acb\u5373\u652f\u4ed8",
-                "\u7528\u6237\u4ed8\u6b3e")
-                && containsAny(pageText, "\u00a5", "\uffe5");
-        }
-
-        if (WECHAT_PACKAGE.equals(packageName)) {
-            return containsAny(pageText,
-                "\u786e\u8ba4\u652f\u4ed8", "\u786e\u8ba4\u4ed8\u6b3e",
-                "\u8bf7\u8f93\u5165\u652f\u4ed8\u5bc6\u7801",
-                "\u652f\u4ed8\u5bc6\u7801", "\u6307\u7eb9\u652f\u4ed8",
-                "\u9762\u5bb9\u8bc6\u522b\u652f\u4ed8")
-                && containsAny(pageText, "\u00a5", "\uffe5");
-        }
-
-        return false;
-    }
-
-    // ===== Transfer page detection =====
-    private boolean isTransferPage(AccessibilityNodeInfo root, String packageName) {
-        String pageText = getAllText(root);
-        if (isHistoryPage(pageText)) return false;
-
-        if (ALIPAY_PACKAGE.equals(packageName)) {
-            return containsAny(pageText,
-                "\u786e\u8ba4\u8f6c\u8d26", "\u8f6c\u8d26\u5230",
-                "\u8f6c\u8d26\u7ed9", "\u6b63\u5728\u8f6c\u8d26")
-                && containsAny(pageText, "\u00a5", "\uffe5");
-        }
-
-        if (WECHAT_PACKAGE.equals(packageName)) {
-            return containsAny(pageText,
-                "\u8f6c\u8d26\u7ed9", "\u786e\u8ba4\u8f6c\u8d26",
-                "\u53d1\u9001\u7ea2\u5305", "\u585e\u94b1\u8fdb\u7ea2\u5305")
-                && containsAny(pageText, "\u00a5", "\uffe5");
-        }
-
-        return false;
-    }
-
-    // ===== Order detail / bill page detection =====
-    private boolean isOrderDetailPage(AccessibilityNodeInfo root, String packageName) {
-        String pageText = getAllText(root);
-        if (isHistoryPage(pageText)) return false;
-
-        // Alipay order detail or payment receipt
-        if (ALIPAY_PACKAGE.equals(packageName)) {
-            // Order detail with amount, merchant info
-            if (containsAny(pageText, "\u8ba2\u5355\u8be6\u60c5", "\u4ea4\u6613\u8be6\u60c5",
-                "\u4ed8\u6b3e\u8be6\u60c5", "\u6536\u6b3e\u65b9")
-                && containsAny(pageText, "\u00a5", "\uffe5")) {
-                return true;
-            }
-            // Scanning payment result (QR code payment)
-            if (containsAny(pageText, "\u5411\u5546\u6237\u4ed8\u6b3e", "\u626b\u7801\u4ed8\u6b3e")
-                && containsAny(pageText, "\u00a5", "\uffe5")) {
-                return true;
-            }
-        }
-
-        if (WECHAT_PACKAGE.equals(packageName)) {
-            // WeChat payment receipt
-            if (containsAny(pageText, "\u4ed8\u6b3e\u8be6\u60c5", "\u4ea4\u6613\u8be6\u60c5")
-                && containsAny(pageText, "\u00a5", "\uffe5")) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private boolean isRefundPage(AccessibilityNodeInfo root, String packageName) {
-        String pageText = getAllText(root);
-        if (pageText.isEmpty()) return false;
-        return containsAny(pageText, "\u9000\u6b3e\u6210\u529f", "\u5df2\u9000\u6b3e",
-            "\u9000\u6b3e\u5230\u8d26", "\u53d6\u6d88\u8ba2\u5355", "\u5df2\u53d6\u6d88",
-            "\u9000\u6b3e\u5904\u7406", "\u9000\u6b3e\u8be6\u60c5");
-    }
-
-    private boolean isHistoryPage(String pageText) {
-        return containsAny(pageText,
-            "\u8d26\u5355\u660e\u7ec6", "\u6708\u8d26\u5355", "\u96f6\u94b1\u660e\u7ec6",
-            "\u4ea4\u6613\u8bb0\u5f55", "\u8d26\u5355", "\u5386\u53f2\u8bb0\u5f55",
-            "\u5168\u90e8\u8d26\u5355", "\u6d41\u6c34", "\u8d44\u91d1\u660e\u7ec6");
-    }
-
-    private boolean hasVisibleAmount(String text) {
-        return text.contains("\u00a5") || text.contains("\uffe5")
-            || java.util.regex.Pattern.compile("\\d+\\.\\d{2}").matcher(text).find();
     }
 
     private boolean containsAny(String text, String... keywords) {
@@ -376,6 +150,7 @@ public class BillingAccessibilityService extends AccessibilityService {
 
     private void collectText(AccessibilityNodeInfo node, StringBuilder sb) {
         if (node == null) return;
+        if (node.isPassword() || node.isEditable()) return;
         CharSequence text = node.getText();
         if (text != null && text.length() > 0) {
             sb.append(text).append("\n");
@@ -435,9 +210,9 @@ public class BillingAccessibilityService extends AccessibilityService {
             info.merchant = "unknown";
         }
 
-        SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault());
+        SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd", Locale.US);
         info.date = sdf.format(new Date());
-        sdf = new SimpleDateFormat("HH:mm:ss", Locale.getDefault());
+        sdf = new SimpleDateFormat("HH:mm:ss", Locale.US);
         info.time = sdf.format(new Date());
 
         return info;

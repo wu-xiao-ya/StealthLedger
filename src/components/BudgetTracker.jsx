@@ -66,6 +66,10 @@ export default function BudgetTracker({ budgets, categories, onSetBudget, onDele
           </div>
 
           <div>
+            <select aria-label="预算周期" value={period} onChange={e=>setPeriod(e.target.value)}>
+              <option value="monthly">每月</option>
+              <option value="yearly">每年</option>
+            </select>
             <label className="text-xs text-slate-500 mb-1 block">预算金额</label>
             <div className="relative">
               <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400">¥</span>

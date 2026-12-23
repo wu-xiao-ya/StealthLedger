@@ -63,6 +63,7 @@ public class BillingNotificationListener extends NotificationListenerService {
     @Override
     public void onNotificationPosted(StatusBarNotification sbn) {
         String packageName = sbn.getPackageName();
+        if (!"com.tencent.mm".equals(packageName) && !"com.eg.android.AlipayGphone".equals(packageName)) return;
 
         Bundle extras = sbn.getNotification().extras;
         String title = extras.getString("android.title", "");
@@ -97,24 +98,16 @@ public class BillingNotificationListener extends NotificationListenerService {
             return;
         }
 
-        Log.d(TAG, "Notification from " + packageName + ": " + fullText);
-
+        if (!containsAny(fullText, "支付成功", "付款成功", "交易成功", "扣款成功", "已支付", "消费支出", "退款成功", "支付凭证", "付款金额")
+                || containsAny(fullText, "验证码", "支付失败", "已取消")) return;
         TransactionInfo info = extractFromNotification(fullText, packageName);
         if (info != null && info.amount > 0) {
-            long now = System.currentTimeMillis();
-            String dedupKey = packageName + ":" + String.format("%.2f", info.amount) + ":" + info.merchant;
-            if (!dedupKey.equals(lastDedupKey) || (now - lastCaptureTime) > DEBOUNCE_MS) {
-                lastDedupKey = dedupKey;
-                lastCaptureTime = now;
+            String key = sbn.getKey() + ":" + sbn.getPostTime();
+            if (!key.equals(lastDedupKey)) {
+                lastDedupKey = key;
                 broadcastTransaction(info);
-                Log.i(TAG, "Captured from notification: [" + info.platform + "] "
-                    + info.merchant + " \u00a5" + info.amount);
             }
         }
-    }
-
-    @Override
-    public void onNotificationRemoved(StatusBarNotification sbn) {
     }
 
     @Override
@@ -214,7 +207,6 @@ public class BillingNotificationListener extends NotificationListenerService {
             "\u53d6\u6d88\u8ba2\u5355", "\u5df2\u53d6\u6d88", "\u9000\u8d27",
             "\u6536\u5230\u9000\u6b3e", "\u9000\u56de");
         if (isRefund) {
-            Log.d(TAG, "Refund detected: " + text);
             info.type = "income";
         }
 
@@ -269,9 +261,9 @@ public class BillingNotificationListener extends NotificationListenerService {
             info.merchant = isRefund ? "\u9000\u6b3e" : "unknown";
         }
 
-        SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault());
+        SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd", Locale.US);
         info.date = sdf.format(new Date());
-        sdf = new SimpleDateFormat("HH:mm:ss", Locale.getDefault());
+        sdf = new SimpleDateFormat("HH:mm:ss", Locale.US);
         info.time = sdf.format(new Date());
 
         return info;

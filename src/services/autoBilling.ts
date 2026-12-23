@@ -21,24 +21,22 @@ export interface AutoBillingPlugin {
   openAppSystemSettings(): Promise<void>;
   openAutoStartSettings(): Promise<void>;
 
-  // Clipboard
-  isClipboardMonitorActive(): Promise<{ active: boolean }>;
 
   // Service Status
   getAllServiceStatus(): Promise<{
     foregroundService: boolean;
     accessibilityService: boolean;
     notificationListener: boolean;
-    clipboardMonitor: boolean;
     batteryOptimizationIgnored: boolean;
     _errors?: Record<string, string>;
     _allOk?: boolean;
   }>;
   getServiceStatus(): Promise<{ running: boolean }>;
 
+  addListener(event:"queued",fn:()=>void):Promise<{remove():Promise<void>}>;
   // Transactions
   getPendingTransactions(): Promise<{ transactions: AutoCapturedTx[] }>;
-  clearPendingTransactions(): Promise<void>;
+  acknowledgeTransactions(options: {ids: string[]}): Promise<void>;
 
   // Export
   exportXlsx(options: { base64: string; filename: string }): Promise<void>;

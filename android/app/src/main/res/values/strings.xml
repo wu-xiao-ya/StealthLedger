@@ -2,12 +2,5 @@
 <resources>
     <string name="app_name">影记离线版</string>
     <string name="title_activity_main">影记离线版</string>
-    <string name="accessibility_service_description">
-        影记需要无障碍服务权限，用于在您使用支付宝或微信完成付款后，自动识别支付成功页面上的金额和商户信息，帮您完成记账。\n\n
-        🔒 隐私承诺：\n
-        · 仅在支付成功页面出现时读取金额和商户名称\n
-        · 不会读取您的密码、验证码或任何其他敏感信息\n
-        · 所有数据仅存储在您的设备本地\n
-        · 不会上传任何数据到网络
-    </string>
+    <string name="accessibility_service_description">影记离线版会读取微信、支付宝的可访问窗口文本来判断支付是否成功，并在本地保存识别出的金额、商户、时间及渠道。可能误识别或漏记。无需开启通知权限，可随时在系统设置关闭。</string>
 </resources>

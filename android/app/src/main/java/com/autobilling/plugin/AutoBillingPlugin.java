@@ -22,7 +22,7 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import com.autobilling.service.BillingAccessibilityService;
 import com.autobilling.service.BillingNotificationListener;
 import com.autobilling.service.BillingForegroundService;
-import com.autobilling.service.ClipboardMonitor;
+import com.autobilling.receiver.TransactionReceiver;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -39,11 +39,17 @@ import java.util.Set;
 public class AutoBillingPlugin extends Plugin {
 
     private static final String TAG = "AutoBilling-Plugin";
-    private static final String DATA_FILE = "captured_transactions.json";
+    private final Runnable onQueued = () -> notifyListeners("queued", new JSObject());
+
+    @Override
+    protected void handleOnDestroy() {
+        if (TransactionReceiver.onQueued == onQueued) TransactionReceiver.onQueued = null;
+        super.handleOnDestroy();
+    }
 
     @Override
     public void load() {
-        Log.i(TAG, "AutoBilling plugin loaded");
+        TransactionReceiver.onQueued = onQueued;
         // Auto-start foreground service when plugin loads
         try {
             if (!BillingForegroundService.isRunning) {
@@ -298,15 +304,6 @@ public class AutoBillingPlugin extends Plugin {
             errors.put("notificationListener", e.getMessage());
         }
 
-        // Clipboard monitor
-        try {
-            ClipboardMonitor clipMon = ClipboardMonitor.getInstance(getContext());
-            ret.put("clipboardMonitor", clipMon != null && clipMon.isMonitoring());
-        } catch (Exception e) {
-            ret.put("clipboardMonitor", false);
-            errors.put("clipboardMonitor", e.getMessage());
-        }
-
         // Battery optimization
         try {
             PowerManager pm = (PowerManager) getContext().getSystemService(Context.POWER_SERVICE);
@@ -327,66 +324,25 @@ public class AutoBillingPlugin extends Plugin {
     @PluginMethod
     public void getPendingTransactions(PluginCall call) {
         try {
-            File file = new File(getContext().getFilesDir(), DATA_FILE);
-            JSObject ret = new JSObject();
-
-            if (!file.exists()) {
-                ret.put("transactions", new JSONArray());
-                call.resolve(ret);
-                return;
-            }
-
-            List<JSONObject> txs = new ArrayList<>();
-            BufferedReader reader = new BufferedReader(new FileReader(file));
-            String line;
-            while ((line = reader.readLine()) != null) {
-                if (line.trim().isEmpty()) continue;
-                try {
-                    txs.add(new JSONObject(line.trim()));
-                } catch (Exception ignored) {}
-            }
-            reader.close();
-
-            JSONArray arr = new JSONArray();
-            for (JSONObject tx : txs) {
-                arr.put(tx);
-            }
-
-            ret.put("transactions", arr);
-            call.resolve(ret);
-
-        } catch (Exception e) {
-            Log.e(TAG, "Read transactions failed", e);
-            call.reject("Read failed: " + e.getMessage());
-        }
+            JSObject result = new JSObject();
+            result.put("transactions", TransactionReceiver.pending(getContext()));
+            call.resolve(result);
+        } catch (Exception e) { call.reject("读取队列失败，已保留原始记录"); }
     }
 
     @PluginMethod
-    public void clearPendingTransactions(PluginCall call) {
+    public void acknowledgeTransactions(PluginCall call) {
         try {
-            File file = new File(getContext().getFilesDir(), DATA_FILE);
-            if (file.exists()) {
-                file.delete();
-            }
+            TransactionReceiver.update(getContext(), null, call.getArray("ids"));
             call.resolve();
-        } catch (Exception e) {
-            call.reject("Clear failed: " + e.getMessage());
-        }
-    }
-
-    @PluginMethod
-    public void isClipboardMonitorActive(PluginCall call) {
-        ClipboardMonitor cm = ClipboardMonitor.getInstance(getContext());
-        JSObject ret = new JSObject();
-        ret.put("active", cm.isMonitoring());
-        call.resolve(ret);
+        } catch (Exception e) { call.reject("队列确认失败"); }
     }
 
     @PluginMethod
     public void exportXlsx(PluginCall call) {
         try {
             String base64 = call.getString("base64", "");
-            String filename = call.getString("filename", "export.xlsx");
+            String filename = new File(call.getString("filename", "export.xlsx")).getName();
             if (base64 == null || base64.isEmpty()) {
                 call.reject("Missing base64 content");
                 return;
@@ -397,7 +353,7 @@ public class AutoBillingPlugin extends Plugin {
                 if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
                     android.content.ContentValues values = new android.content.ContentValues();
                     values.put(android.provider.MediaStore.Downloads.DISPLAY_NAME, filename);
-                    values.put(android.provider.MediaStore.Downloads.MIME_TYPE, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+                    values.put(android.provider.MediaStore.Downloads.MIME_TYPE, filename.endsWith(".json") ? "application/json" : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
                     values.put(android.provider.MediaStore.Downloads.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS);
                     android.net.Uri uri = getContext().getContentResolver().insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
                     if (uri == null) { call.reject("Unable to create download"); return; }

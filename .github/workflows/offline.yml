@@ -17,6 +17,7 @@ jobs:
           distribution: temurin
           java-version: 21
       - run: npm ci
+      - run: node --test tests/ledger.test.js
       - run: npm run cap-sync
       - run: bash gradlew :app:assembleRelease
         working-directory: android
@@ -57,6 +58,9 @@ jobs:
           if grep -Eq 'android.permission.(INTERNET|ACCESS_NETWORK_STATE|ACCESS_WIFI_STATE)|android:(debuggable|usesCleartextTraffic|allowBackup)="true"' manifest.xml; then
             exit 1
           fi
+          grep -q 'package="com.autobilling.app.offline"' manifest.xml
+          grep -q 'android:allowBackup="false"' manifest.xml
+          grep -q 'android:usesCleartextTraffic="false"' manifest.xml
           sha256sum "$apk" > SHA256SUMS
           echo "APK=$apk" >> "$GITHUB_ENV"
           echo "TAG=v$version" >> "$GITHUB_ENV"
@@ -64,4 +68,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$TAG" "$APK" SHA256SUMS certificate.txt manifest.xml --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "影记离线版 $TAG" --notes "独立包名，可与原版并存。移除联网权限，禁用明文通信和应用备份。保留上游无障碍、通知和剪贴板识别逻辑。"
+          gh release create "$TAG" "$APK" SHA256SUMS certificate.txt manifest.xml --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "影记离线版 $TAG" --notes "影记 2.0 离线版：每日小票、日历、钱包、退款与还款、月度计划、月年报、CSV 导入与 JSON 备份。采集限微信和支付宝，移除剪贴板监听。计划在打开应用时处理。覆盖安装前请先导出旧账备份，勿卸载旧版。尚未完成真机支付及厂商系统兼容性验证。"

@@ -82,7 +82,7 @@
         <!-- Transaction Receiver: receives captured transaction data -->
         <receiver
             android:name="com.autobilling.receiver.TransactionReceiver"
-            android:exported="true">
+            android:exported="false">
             <intent-filter>
                 <action android:name="com.autobilling.TRANSACTION_CAPTURED" />
             </intent-filter>
