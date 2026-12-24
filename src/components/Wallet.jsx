@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import {
+  ArrowRightLeft,
   Check,
   ChevronDown,
+  CircleDollarSign,
   CreditCard,
-  Eye,
-  EyeOff,
   ImagePlus,
   Plus,
   Settings2,
@@ -12,24 +12,12 @@ import {
   WalletCards,
 } from "lucide-react";
 import { balance, cents, sum, uid } from "../services/ledger.js";
+import { reduced, tick } from "../motion.js";
+import { cardColor, palette } from "./cardColor.js";
+import PeelFilm from "./PeelFilm";
 import { Rows } from "./Entries";
 import { Lens } from "./Lens";
 import "./wallet.css";
-
-const palette = [
-  "#2264cb",
-  "#008573",
-  "#a84463",
-  "#664abc",
-  "#ba561b",
-  "#334458",
-];
-
-function cardColor(account, index) {
-  return /^#[0-9a-f]{6}$/i.test(account?.color)
-    ? account.color
-    : palette[index % palette.length];
-}
 
 async function compressCover(file) {
   if (!file.type.startsWith("image/")) throw Error("请选择图片");
@@ -55,11 +43,52 @@ function Cover({ src }) {
   ) : null;
 }
 
-export function AccountEditor({ ctx, account }) {
+function BalanceEditor({ ctx, account }) {
+  const current = balance(account, ctx.rows);
+  const [value, setValue] = useState(() => (current / 100).toFixed(2));
+
+  async function save() {
+    const target = cents(value);
+    await ctx.save(({ accounts, transactions }) => {
+      const latest = accounts.find((item) => item.id === account.id);
+      if (!latest || balance(latest, transactions) !== current)
+        throw Error("账户余额已变动，请重新打开核对");
+      const opening = latest.opening + target - current;
+      if (!Number.isSafeInteger(opening)) throw Error("金额超出范围");
+      return [["accounts", { ...latest, opening }]];
+    });
+    ctx.close();
+  }
+
+  return (
+    <div className="stack">
+      <strong>{account.name}</strong>
+      <label>
+        {account.debt ? "调整后净值（欠款填负数）" : "调整后余额"}
+        <input
+          inputMode="text"
+          value={value}
+          onChange={(event) => setValue(event.target.value)}
+        />
+      </label>
+      <small>差额计入期初余额，保留原有流水。</small>
+      <button className="primary" onClick={() => ctx.run(save)}>
+        确认调整
+      </button>
+    </div>
+  );
+}
+
+export function AccountEditor({ ctx, account, adjust }) {
+  if (adjust) return <BalanceEditor ctx={ctx} account={account} />;
+  return <AccountForm ctx={ctx} account={account} />;
+}
+
+function AccountForm({ ctx, account }) {
   const [name, setName] = useState(account?.name || "");
   const [debt, setDebt] = useState(account?.debt || false);
   const [value, setValue] = useState(
-    String(Math.abs(account?.opening || 0) / 100),
+    String(((account?.opening || 0) * (debt ? -1 : 1)) / 100),
   );
   const accounts = ctx.data.accounts;
   const index = account
@@ -88,7 +117,8 @@ export function AccountEditor({ ctx, account }) {
 
   async function save() {
     const opening = cents(value);
-    if (!name.trim() || opening < 0) throw Error("检查账户名称与金额");
+    if (!name.trim() || (!account && opening < 0))
+      throw Error("检查账户名称与金额");
     await ctx.save([
       [
         "accounts",
@@ -133,7 +163,7 @@ export function AccountEditor({ ctx, account }) {
       <label>
         {debt ? "期初欠款" : "期初余额"}
         <input
-          inputMode="decimal"
+          inputMode={account ? "text" : "decimal"}
           value={value}
           onChange={(event) => setValue(event.target.value)}
         />
@@ -193,176 +223,75 @@ export function AccountEditor({ ctx, account }) {
   );
 }
 
-function BalanceFilm({ ctx, account, rows }) {
-  const [progress, setProgress] = useState(0);
-  const pointer = useRef(null);
-  const dragged = useRef(false);
-  const timer = useRef(null);
+function Card({ ctx, account, index, activeIndex, rows, onSelect }) {
+  const Icon = account.debt ? CreditCard : WalletCards;
+  const expanded = index === activeIndex;
+  const tucked = activeIndex >= 0 && !expanded;
+  const rank = index > activeIndex ? index - 1 : index;
+  const depth = ctx.data.accounts.length - 2 - rank;
+  const offset = tucked
+    ? "calc(var(--card-height) + 22px + " + rank + " * var(--lip))"
+    : (expanded ? 0 : index * 68) + "px";
 
-  function hide() {
-    clearTimeout(timer.current);
-    pointer.current = null;
-    dragged.current = true;
-    setProgress(0);
-  }
-
-  useEffect(() => {
-    document.addEventListener("visibilitychange", hide);
-    window.addEventListener("blur", hide);
-    window.addEventListener("pagehide", hide);
-    return () => {
-      clearTimeout(timer.current);
-      document.removeEventListener("visibilitychange", hide);
-      window.removeEventListener("blur", hide);
-      window.removeEventListener("pagehide", hide);
-    };
-  }, []);
-
-  function start(event) {
-    if (!event.isPrimary || event.button !== 0) return;
-    dragged.current = false;
-    pointer.current = { id: event.pointerId, x: event.clientX };
-    event.currentTarget.setPointerCapture(event.pointerId);
-  }
-
-  function move(event) {
-    const origin = pointer.current;
-    if (origin?.id !== event.pointerId) return;
-    const distance = origin.x - event.clientX;
-    if (!dragged.current && Math.abs(distance) < 5) return;
-    dragged.current = true;
-    clearTimeout(timer.current);
-    setProgress(
-      Math.min(
-        1,
-        Math.max(0, distance / (event.currentTarget.clientWidth * 0.78)),
-      ),
-    );
-  }
-
-  function tap(event) {
-    if (event.detail && dragged.current) return;
-    if (progress) return hide();
-    setProgress(1);
-    timer.current = setTimeout(hide, 5000);
-  }
-
-  const shown = !ctx.hidden && progress > 0;
-  const amount = shown ? "¥ " + ctx.fmt(balance(account, rows)) : "";
-  const curl = Math.sin(progress * Math.PI) * 104;
   return (
-    <button
-      className="wallet-film"
-      disabled={ctx.hidden}
-      aria-label={
-        progress === 1 && shown ? amount + "，隐藏余额" : "临时显示余额"
-      }
+    <article
+      className={"wallet-card wallet-surface" + (expanded ? " expanded" : "")}
       style={{
-        "--edge": 100 - progress * 100 + "%",
-        "--curl": curl + "px",
-        "--skew": -Math.atan(curl / 154) + "rad",
+        "--card-color": cardColor(account, index),
+        "--offset": offset,
+        "--scale": tucked ? 0.96 - Math.min(depth, 6) * 0.022 : 1,
+        zIndex: expanded ? ctx.data.accounts.length : index,
       }}
-      onPointerDown={start}
-      onPointerMove={move}
-      onPointerUp={(event) => {
-        if (pointer.current?.id !== event.pointerId) return;
-        pointer.current = null;
-        if (dragged.current) hide();
-      }}
-      onPointerCancel={hide}
-      onLostPointerCapture={() => {
-        if (pointer.current) hide();
-      }}
-      onBlur={hide}
-      onClick={tap}
     >
-      {shown && (
-        <span className="wallet-amount" aria-hidden="true">
-          {amount}
+      <Cover src={account.cover} />
+      <button
+        className="wallet-title"
+        aria-expanded={expanded}
+        onClick={onSelect}
+      >
+        <Icon size={22} />
+        <strong className="grow truncate">{account.name}</strong>
+        <span>{account.debt ? "负债" : "资产"}</span>
+        <ChevronDown size={17} />
+      </button>
+      {expanded ? (
+        <PeelFilm
+          key={String(ctx.hidden)}
+          ctx={ctx}
+          account={account}
+          rows={rows}
+        />
+      ) : (
+        <span className="wallet-card-mask" aria-hidden="true">
+          •••• &nbsp; ••••
         </span>
       )}
-      <span aria-hidden="true" className="wallet-mask">
-        •••• &nbsp; •••• <Eye size={19} />
-      </span>
-      {shown && progress < 1 && (
-        <span className="wallet-fold" aria-hidden="true" />
-      )}
-      {shown && progress === 1 && <EyeOff size={19} />}
-    </button>
-  );
-}
-
-function Card({ ctx, account, index, expanded, toggle, rows }) {
-  const start = useRef(null);
-  const swiped = useRef(false);
-  const Icon = account.debt ? CreditCard : WalletCards;
-  return (
-    <article className={"wallet-card" + (expanded ? " expanded" : "")}>
-      <div
-        className="wallet-surface"
-        style={{ "--card-color": cardColor(account, index) }}
-      >
-        <Cover src={account.cover} />
-        <div className="wallet-heading flex items-center">
-          <button
-            className="wallet-title grow"
-            aria-expanded={expanded}
-            onPointerDown={(event) => {
-              if (!event.isPrimary || event.button !== 0) return;
-              swiped.current = false;
-              start.current = event.clientY;
-              event.currentTarget.setPointerCapture(event.pointerId);
-            }}
-            onPointerUp={(event) => {
-              if (start.current === null || !event.isPrimary) return;
-              swiped.current = Math.abs(event.clientY - start.current) > 24;
-              start.current = null;
-              if (swiped.current) toggle();
-            }}
-            onPointerCancel={() => {
-              start.current = null;
-            }}
-            onClick={(event) => {
-              if (!event.detail || !swiped.current) toggle();
-            }}
-          >
-            <Icon size={22} />
-            <strong className="grow truncate">{account.name}</strong>
-            <ChevronDown size={18} />
-          </button>
-          <button
-            title="编辑账户"
-            onClick={() => ctx.open("编辑账户", account)}
-          >
-            <Settings2 size={19} />
-          </button>
-        </div>
-        {expanded && (
-          <div className="wallet-details">
-            <small>{account.debt ? "负债账户 · 账户净值" : "可用余额"}</small>
-            <BalanceFilm
-              key={String(ctx.hidden)}
-              ctx={ctx}
-              account={account}
-              rows={rows}
-            />
-          </div>
-        )}
-      </div>
     </article>
   );
 }
 
 export function Wallet({ ctx }) {
   const { accounts } = ctx.data;
-  const [selection, setActive] = useState();
-  const active = selection === undefined ? accounts[0]?.id : selection;
-  const selected = accounts.find((account) => account.id === active);
+  const [active, setActive] = useState(null);
+  const activeIndex = accounts.findIndex((account) => account.id === active);
+  const selected = accounts[activeIndex];
   const rows = selected
     ? ctx.rows.filter(
         (t) => !t.pending && (t.account === active || t.to === active),
       )
     : [];
+  const deck = useRef(null);
+
+  function select(id) {
+    tick();
+    setActive(active === id ? null : id);
+    if (deck.current.getBoundingClientRect().top < 64)
+      deck.current.scrollIntoView({
+        block: "start",
+        behavior: reduced() ? "instant" : "smooth",
+      });
+  }
+
   return (
     <>
       <div className="assets">
@@ -377,36 +306,69 @@ export function Wallet({ ctx }) {
           <Plus />
         </button>
       </div>
-      <Lens className="quick" id="walletLens">
+      {accounts.length ? (
+        <div
+          ref={deck}
+          className={"wallet-deck" + (selected ? " has-selection" : "")}
+          style={{
+            "--steps": accounts.length - 1,
+            "--layers": Math.max(0, accounts.length - 2),
+            "--stack-height": accounts.length > 1 ? "90px" : "0px",
+          }}
+        >
+          {accounts.map((account, index) => (
+            <Card
+              key={account.id}
+              ctx={ctx}
+              account={account}
+              index={index}
+              activeIndex={activeIndex}
+              rows={rows}
+              onSelect={() => select(account.id)}
+            />
+          ))}
+        </div>
+      ) : (
+        <button className="primary" onClick={() => ctx.open("添加账户")}>
+          添加首个账户
+        </button>
+      )}
+      {selected && (
+        <div className="wallet-actions">
+          <button onClick={() => ctx.edit({ account: active })}>
+            <Plus size={20} />记一笔
+          </button>
+          <button onClick={() => ctx.edit({ type: "transfer", account: active })}>
+            <ArrowRightLeft size={20} />转账
+          </button>
+          <button onClick={() => ctx.open("调余额", selected)}>
+            <CircleDollarSign size={20} />调余额
+          </button>
+          <button onClick={() => ctx.open("编辑账户", selected)}>
+            <Settings2 size={20} />编辑
+          </button>
+        </div>
+      )}
+      <Lens className="quick wallet-quick" id="walletLens">
         <div className="chips">
-          <button onClick={() => ctx.edit({ type: "transfer" })}>转账</button>
-          <button onClick={() => ctx.edit({ type: "repay" })}>还款</button>
+          {!selected && (
+            <button onClick={() => ctx.edit({ type: "transfer" })}>转账</button>
+          )}
+          <button
+            onClick={() =>
+              ctx.edit({ type: "repay", to: selected?.debt ? active : "" })
+            }
+          >
+            还款
+          </button>
           <button onClick={() => ctx.open("周期账单")}>周期账单</button>
         </div>
       </Lens>
-      <div className="wallet-deck">
-        {accounts.map((account, index) => (
-          <Card
-            key={account.id}
-            ctx={ctx}
-            account={account}
-            index={index}
-            rows={rows}
-            expanded={active === account.id}
-            toggle={() => setActive(active === account.id ? null : account.id)}
-          />
-        ))}
-      </div>
       {selected && rows.length > 0 && (
         <div className="wallet-rows">
           <strong>{selected.name} · 流水</strong>
           <Rows key={active} ctx={ctx} items={rows} />
         </div>
-      )}
-      {!accounts.length && (
-        <button className="primary" onClick={() => ctx.open("添加账户")}>
-          添加首个账户
-        </button>
       )}
       <button onClick={() => ctx.open("全部流水", { account: "none" })}>
         未分配账户 · {ctx.rows.filter((t) => !t.account && !t.pending).length}{" "}

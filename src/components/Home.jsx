@@ -1,228 +1,30 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useLayoutEffect,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   CalendarDays,
   ChevronLeft,
   ChevronRight,
-  Eye,
-  EyeOff,
   Plus,
-  Settings,
+  WalletCards,
 } from "lucide-react";
-import { amount, booked, localDay, sum, totals, uid } from "../services/ledger";
-import { CategoryGlyph } from "./CategoryGlyph";
+import {
+  amount,
+  balance,
+  localDay,
+  sum,
+  totals,
+  uid,
+} from "../services/ledger";
+import { snapIndex, tracker, spring } from "../motion";
+import { cardColor } from "./cardColor";
+import DayStack from "./DayStack";
 import { Rows } from "./Entries";
 import "./home.css";
-
-function offsetDay(date, offset) {
-  const day = new Date(date + "T12:00");
-  day.setDate(day.getDate() + offset);
-  return localDay(day);
-}
-
-function relativeDay(offset) {
-  if (!offset) return "今天";
-  if (offset === 1) return "明天";
-  if (offset === -1) return "昨天";
-  return Math.abs(offset) + (offset > 0 ? " 天后" : " 天前");
-}
-
-// Both axes use pointer capture so a drag can finish outside its handle.
-function useDrag(axis, finish) {
-  const gesture = useRef(null);
-  const dragged = useRef(false);
-  const [delta, move] = useState(0);
-  return {
-    delta,
-    handlers: {
-      onPointerDown(event) {
-        if (!event.isPrimary || event.button !== 0) return;
-        dragged.current = false;
-        gesture.current = { id: event.pointerId, start: event[axis] };
-        event.target.setPointerCapture(event.pointerId);
-      },
-      onPointerMove(event) {
-        if (event.pointerId !== gesture.current?.id) return;
-        const distance = event[axis] - gesture.current.start;
-        if (Math.abs(distance) > 5) dragged.current = true;
-        if (dragged.current) move(distance);
-      },
-      onPointerUp(event) {
-        if (event.pointerId !== gesture.current?.id) return;
-        const distance = event[axis] - gesture.current.start;
-        gesture.current = null;
-        move(0);
-        if (dragged.current) finish(distance);
-      },
-      onLostPointerCapture() {
-        gesture.current = null;
-        move(0);
-      },
-      onPointerCancel() {
-        gesture.current = null;
-        move(0);
-      },
-      onClickCapture(event) {
-        if (event.detail && dragged.current) event.stopPropagation();
-      },
-    },
-  };
-}
-
-const colors = ["#edb694", "#eab2a0", "#e7c992", "#d8b5a6", "#e8c0ae"];
-const ticks = Array.from({ length: 23 }, (_, i) => i - 11);
-
-function DayStack({ ctx }) {
-  const { rows, data, today, open, edit, hidden, fmt, category } = ctx;
-  const [offset, select] = useState(0);
-  const date = offsetDay(today, offset);
-  const byDay = useMemo(() => {
-    const map = new Map();
-    for (const row of rows) {
-      if (!booked(row)) continue;
-      if (!map.has(row.date)) map.set(row.date, []);
-      map.get(row.date).push(row);
-    }
-    return map;
-  }, [rows]);
-  const plans = data.plans.filter((p) => !p.paused);
-  const deck = useDrag("clientX", (dx) => {
-    if (Math.abs(dx) > 32) select(offset - Math.sign(dx));
-  });
-  const ruler = useDrag("clientX", (dx) =>
-    select(offset - Math.round(dx / 48)),
-  );
-  const position = Math.max(-1, Math.min(1, deck.delta / 150));
-  const preview = offset - Math.round(ruler.delta / 48);
-  const tone =
-    colors[((preview % colors.length) + colors.length) % colors.length];
-  return (
-    <section className="home-stage" data-moving={!!(deck.delta || ruler.delta)}>
-      <div className="home-blush" style={{ backgroundColor: tone }} />
-      <div className="home-head flex items-center">
-        <button
-          className="home-day grow"
-          data-date={date}
-          onClick={() => select(0)}
-        >
-          <strong>{relativeDay(offset)}</strong>
-          <small>
-            {date.replaceAll("-", ".")} 周
-            {"日一二三四五六"[new Date(date + "T12:00").getDay()]}
-          </small>
-        </button>
-        <button
-          title={hidden ? "显示金额" : "隐藏金额"}
-          onClick={ctx.toggleHidden}
-        >
-          {hidden ? <EyeOff size={21} /> : <Eye size={21} />}
-        </button>
-        <button title="设置" onClick={() => open("设置")}>
-          <Settings size={21} />
-        </button>
-      </div>
-      <div className="home-deck" {...deck.handlers}>
-        {[-2, -1, 0, 1, 2].map((index) => {
-          const day = offsetDay(today, preview + index);
-          const entries = byDay.get(day) || [];
-          const scheduled = plans
-            .filter((p) => p.next === day)
-            .map((p) => p.entry);
-          const list = entries.length ? entries : scheduled;
-          const empty = !list.length;
-          const future = day > today;
-          const { expense, income } = totals(list);
-          const value = fmt(expense || income);
-          const categories = [...new Set(list.map((row) => row.category))];
-          const slot = index + position;
-          const depth = Math.abs(slot);
-          function activate() {
-            if (index) return select(preview + index);
-            if (entries.length) return open("当日账单", day);
-            if (scheduled.length) return open("周期账单");
-            edit(future ? { date: day, mode: "remind" } : { date: day });
-          }
-          return (
-            <button
-              key={day}
-              className="home-ticket"
-              data-current={index === 0}
-              data-empty={empty}
-              data-date={day}
-              aria-hidden={!!index}
-              tabIndex={index ? -1 : 0}
-              style={{
-                zIndex: Math.round(100 - depth * 30),
-                transform: `translate(${slot * 24}%, ${depth * 4}%) rotate(${slot * 10}deg) scale(${1 - depth * 0.085})`,
-              }}
-              onClick={activate}
-            >
-              <span className="home-paper">
-                {empty ? (
-                  <>
-                    <Plus size={33} strokeWidth={1.5} />
-                    <b>{future ? "添加计划" : "记一笔"}</b>
-                  </>
-                ) : (
-                  <>
-                    <span
-                      key={list[0]?.id + ":" + list.length}
-                      className="home-icons"
-                    >
-                      {categories.slice(0, 4).map((id) => (
-                        <span key={id || "none"}>
-                          <CategoryGlyph category={category(id)} size={21} />
-                        </span>
-                      ))}
-                    </span>
-                    <b className="home-merchant truncate">
-                      {list[0]?.merchant ||
-                        category(list[0]?.category)?.name ||
-                        "账单"}
-                    </b>
-                    <small>
-                      {entries.length ? "" : "计划"}
-                      {expense ? "净支出" : income ? "收入" : "净支出"} ·{" "}
-                      {list.length} 笔
-                    </small>
-                    <strong
-                      style={{
-                        fontSize: Math.min(34, 262 / (value.length + 1)),
-                      }}
-                    >
-                      ¥ {value}
-                    </strong>
-                  </>
-                )}
-                <span className="home-stub">{day.replaceAll("-", " / ")}</span>
-              </span>
-            </button>
-          );
-        })}
-      </div>
-      <div className="home-ruler" {...ruler.handlers}>
-        {ticks.map((i) => {
-          const day = offsetDay(today, preview + i);
-          const planned = plans.some((p) => p.next === day);
-          return (
-            <button
-              key={day}
-              data-date={day}
-              data-mark={byDay.has(day) ? "booked" : planned ? "plan" : ""}
-              aria-label={day}
-              aria-current={i === 0 ? "date" : undefined}
-              style={{
-                transform: `translateX(${i * 48 + ruler.delta + (preview - offset) * 48 + position * 48}px)`,
-              }}
-              onClick={() => select(offset + i)}
-            >
-              {day === today ? "今" : Number(day.slice(-2))}
-            </button>
-          );
-        })}
-      </div>
-    </section>
-  );
-}
 
 function Template({ ctx, entry }) {
   const timer = useRef();
@@ -261,6 +63,118 @@ function Template({ ctx, entry }) {
   );
 }
 
+function Highlights({ ctx }) {
+  const { rows, data, today, hidden, fmt } = ctx;
+  const start = new Date(today + "T12:00");
+  start.setDate(start.getDate() - ((start.getDay() + 6) % 7));
+  const week = Array.from({ length: 7 }, (_, i) => {
+    const d = new Date(start);
+    d.setDate(d.getDate() + i);
+    const date = localDay(d);
+    return totals(rows.filter((r) => r.date === date)).expense;
+  });
+  const accounts = data.accounts.map((a, i) => ({
+    ...a,
+    tone: cardColor(a, i),
+    value: balance(a, rows),
+  }));
+  const debt = sum(
+    accounts.filter((a) => a.debt),
+    (a) => Math.max(0, -a.value),
+  );
+  return (
+    <>
+      {!!accounts.length && (
+        <div className="account-strip">
+          {accounts.map((a) => (
+            <button
+              key={a.id}
+              style={{ backgroundColor: a.tone }}
+              onClick={ctx.showWallet}
+            >
+              {a.cover && <img src={a.cover} alt="" />}
+              <b>{a.name}</b>
+              <small>{a.debt ? "负债账户" : "账面余额"}</small>
+              <strong>¥ {fmt(a.value)}</strong>
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="home-metrics">
+        <button onClick={() => ctx.open("全部流水")}>
+          <small>本周净支出</small>
+          <b>¥ {fmt(sum(week, (x) => x))}</b>
+          <span className="week-bars">
+            {week.map((v, i) => (
+              <span key={i}>
+                <i
+                  style={{
+                    height: hidden
+                      ? 3
+                      : Math.max(
+                          3,
+                          Math.round((32 * v) / Math.max(...week, 1)),
+                        ),
+                  }}
+                />
+                {"一二三四五六日"[i]}
+              </span>
+            ))}
+          </span>
+        </button>
+        <button onClick={ctx.showWallet}>
+          <WalletCards size={24} />
+          <small>{debt ? "待还款" : "账户净值"}</small>
+          <b>¥ {fmt(debt || sum(accounts, (a) => a.value))}</b>
+        </button>
+      </div>
+    </>
+  );
+}
+function Quick({ ctx, due }) {
+  const [editing, toggle] = useState(false);
+  const order = ctx.options.quickOrder || [];
+  const rank = (t) =>
+    order.includes(t.id) ? order.indexOf(t.id) : order.length;
+  const list = [...ctx.data.templates].sort((a, b) => rank(a) - rank(b));
+  function shift(i) {
+    const ids = list.map((t) => t.id);
+    [ids[i - 1], ids[i]] = [ids[i], ids[i - 1]];
+    ctx.run(() => ctx.save([["settings", { key: "quickOrder", value: ids }]]));
+  }
+  return (
+    <>
+      <div className="line">
+        <b className="grow">随手记</b>
+        {list.length > 1 && (
+          <button onClick={() => toggle(!editing)}>
+            {editing ? "完成" : "排序"}
+          </button>
+        )}
+        <button onClick={() => ctx.edit({ mode: "template" })}>
+          <Plus size={16} />
+          模板
+        </button>
+      </div>
+      <div className="home-quick">
+        {list.map(({ id, entry }, i) =>
+          editing ? (
+            <button key={id} disabled={!i} onClick={() => shift(i)}>
+              <ChevronLeft size={16} />
+              {entry.merchant}
+            </button>
+          ) : (
+            <Template key={id} ctx={ctx} entry={entry} />
+          ),
+        )}
+        <button onClick={() => ctx.open("周期账单")}>
+          <CalendarDays size={17} />
+          周期账单 {due.length || ""}
+        </button>
+      </div>
+    </>
+  );
+}
 function MonthSummary({ ctx }) {
   const { items, month, today, data, fmt, open, hidden, rows, days } = ctx;
   const [net, flip] = useState(false);
@@ -271,48 +185,62 @@ function MonthSummary({ ctx }) {
   const pending = rows.filter((t) => t.pending);
   const due = data.plans.filter((p) => !p.paused && p.next <= today);
   const currentMonth = today.slice(0, 7);
+  const ratio =
+    limit && !hidden
+      ? Math.max(0, Math.round((100 * total.expense) / limit))
+      : 0;
   return (
     <>
-      <div className="home-month flex items-center justify-center">
-        <button title="上月" onClick={() => ctx.shift(-1)}>
-          <ChevronLeft size={17} />
-        </button>
-        <button onClick={() => ctx.setMonth(currentMonth)}>
-          {month.slice(0, 4)} 年 {+month.slice(5)} 月
-        </button>
-        <button title="下月" onClick={() => ctx.shift(1)}>
-          <ChevronRight size={17} />
-        </button>
-      </div>
       <div className="home-totals">
-        <button onClick={() => flip(!net)}>
-          <small>{net ? "净流量" : "净支出"}</small>
-          <strong>¥ {fmt(net ? total.net : total.expense)}</strong>
-        </button>
-        <button onClick={() => open("预算")}>
-          <small>收入</small>
-          <strong className="positive">¥ {fmt(total.income)}</strong>
+        <div>
+          <div className="home-month">
+            <button title="上月" onClick={() => ctx.shift(-1)}>
+              <ChevronLeft size={15} />
+            </button>
+            <button onClick={() => ctx.setMonth(currentMonth)}>
+              {month.slice(0, 4)} 年 {+month.slice(5)} 月
+            </button>
+            <button title="下月" onClick={() => ctx.shift(1)}>
+              <ChevronRight size={15} />
+            </button>
+          </div>
+          <button className="net-amount" onClick={() => flip(!net)}>
+            <small>{net ? "净流量" : "净支出"}</small>
+            <strong>¥{fmt(net ? total.net : total.expense)}</strong>
+          </button>
+        </div>
+        <button onClick={() => open("全部流水")}>
+          <span>
+            收入 <b className="positive">¥{fmt(total.income)}</b>
+          </span>
+          <small>{items.length} 笔</small>
         </button>
       </div>
-      <button className="home-budget" onClick={() => open("预算")}>
-        <span>
-          {limit
-            ? (left < 0 ? "预算超出" : "预算剩余") + " " + fmt(Math.abs(left))
-            : "设置月预算"}
-        </span>
-        {!!limit && (
-          <small>
-            {left >= 0 && month >= currentMonth
-              ? "日均可用 " + fmt(Math.floor(left / remaining))
-              : "月预算 " + fmt(limit)}
-          </small>
-        )}
-        <ChevronRight size={15} />
-        {!!limit && (
-          <progress
-            max={hidden ? 1 : limit}
-            value={hidden ? 0 : Math.max(0, total.expense)}
-          />
+      <button
+        className="home-budget"
+        onClick={() => open("预算")}
+        style={{ "--used": Math.min(100, ratio) + "%" }}
+      >
+        {limit ? (
+          <>
+            <span>
+              <small>已花 {hidden ? "" : ratio + "%"}</small>
+              <b>¥{fmt(total.expense)}</b>
+            </span>
+            <span>
+              <small>
+                {left < 0 ? "预算超出" : "预算剩余"}{" "}
+                {left >= 0 &&
+                  month >= currentMonth &&
+                  " · 日均 " + fmt(Math.floor(left / remaining))}
+              </small>
+              <b>¥{fmt(Math.abs(left))}</b>
+            </span>
+          </>
+        ) : (
+          <>
+            设置月预算 <ChevronRight size={15} />
+          </>
         )}
       </button>
       {ctx.active === false && (
@@ -326,18 +254,8 @@ function MonthSummary({ ctx }) {
           {pending.filter((t) => t.match || t.pending === "疑似重复").length} 笔
         </button>
       )}
-      <div className="chips">
-        <button onClick={() => open("周期账单")}>
-          <CalendarDays size={16} /> 周期账单 {due.length || ""}
-        </button>
-        {data.templates.map(({ id, entry }) => (
-          <Template key={id} ctx={ctx} entry={entry} />
-        ))}
-        <button onClick={() => ctx.edit({ mode: "template" })}>
-          <Plus size={16} />
-          模板
-        </button>
-      </div>
+      <Quick ctx={ctx} due={due} />
+      <Highlights ctx={ctx} />
       <div className="line">
         <h2>最近流水</h2>
         <button onClick={() => open("全部流水")}>
@@ -362,34 +280,193 @@ function MonthSummary({ ctx }) {
 const stops = ["full", "half", "low"];
 
 export function Overview({ ctx }) {
-  const [snap, setSnap] = useState(1);
-  const scroll = useRef(null);
-  function settle(next) {
-    if (next > snap) scroll.current.scrollTop = 0;
-    setSnap(next);
+  const panel = useRef(null),
+    scroll = useRef(null),
+    state = useRef({ index: 2 }),
+    [snap, setSnap] = useState(2);
+  const s = () => state.current;
+  const paint = useCallback((value) => {
+    const {
+      points: [top, , low],
+    } = state.current;
+    const el = scroll.current;
+    const y = Math.max(top, Math.min(low, value));
+    const max = el.scrollHeight - el.clientHeight;
+    const overflow = value > low ? value - low : Math.min(0, value - top + max);
+    const rubber = 24 * Math.tanh(overflow / 90);
+    panel.current.style.transform =
+      "translate3d(0," + (y - top + rubber) + "px,0)";
+    el.style.setProperty("--position", y + "px");
+    el.scrollTop = Math.min(max, Math.max(0, top - value));
+    state.current.value = value;
+  }, []);
+  function settle(index, v = 0, target = s().points[index]) {
+    const a = s();
+    a.cancel?.();
+    a.index = index;
+    setSnap(index);
+    const start = a.value;
+    a.cancel = spring({
+      from: start,
+      to: target,
+      velocity: v,
+      update: paint,
+      done: () => {
+        a.cancel = null;
+      },
+    });
   }
-  const handle = useDrag("clientY", (dy) => {
-    if (Math.abs(dy) < 22) return;
-    const steps = Math.abs(dy) > window.innerHeight * 0.44 ? 2 : 1;
-    settle(Math.min(2, Math.max(0, snap + Math.sign(dy) * steps)));
-  });
+  useLayoutEffect(() => {
+    const element = panel.current;
+    const a = state.current;
+    function measure() {
+      a.cancel?.();
+      a.drag = null;
+      const top = element.offsetTop,
+        low = element.previousElementSibling.offsetHeight;
+      a.points = [top, top + (low - top) * 0.49, low];
+      paint(a.points[a.index] - (a.index === 0 ? scroll.current.scrollTop : 0));
+    }
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element.parentElement);
+    observer.observe(element.previousElementSibling);
+    return () => {
+      observer.disconnect();
+      clearTimeout(a.wheel);
+      a.cancel?.();
+    };
+  }, [paint]);
+  function start(e) {
+    if (!e.isPrimary || e.button !== 0) return;
+    const a = s();
+    a.block = false;
+    a.cancel?.();
+    e.target.closest("button")?.setPointerCapture(e.pointerId);
+    const speed = tracker();
+    speed.push(e.clientY);
+    const strip = e.target.closest(".home-quick,.account-strip");
+    clearTimeout(a.wheel);
+    a.drag = {
+      strip,
+      left: strip?.scrollLeft,
+      id: e.pointerId,
+      x: e.clientX,
+      y: e.clientY,
+      start: a.value,
+      speed,
+      handle: !!e.target.closest(".home-handle"),
+    };
+  }
+  function move(e) {
+    const a = s(),
+      d = a.drag;
+    if (!d || d.id !== e.pointerId) return;
+    const dy = e.clientY - d.y;
+    if (!d.locked) {
+      if (Math.hypot(dy, e.clientX - d.x) < 6) return;
+      if (Math.abs(e.clientX - d.x) > Math.abs(dy)) {
+        if (!d.strip) {
+          a.drag = null;
+          if (a.value >= a.points[0]) settle(snapIndex(a.points, a.value, 0));
+          return;
+        }
+        d.horizontal = true;
+      }
+      a.cancel?.();
+      d.start = a.value;
+      a.block = d.locked = true;
+      e.currentTarget.setPointerCapture(e.pointerId);
+      if (d.handle) d.start = Math.max(a.points[0], d.start);
+    }
+    if (d.horizontal) {
+      d.strip.scrollLeft = d.left + d.x - e.clientX;
+      return;
+    }
+    d.speed.push(e.clientY);
+    paint(d.handle ? Math.max(a.points[0] - 20, d.start + dy) : d.start + dy);
+  }
+  function finish(e) {
+    const a = s(),
+      d = a.drag;
+    if (!d || d.id !== e.pointerId) return;
+    a.drag = null;
+    if (!d.locked || d.horizontal) {
+      if (a.value >= a.points[0] && !a.points.includes(a.value))
+        settle(snapIndex(a.points, a.value, 0));
+      return;
+    }
+    d.speed.push(e.clientY);
+    const v =
+      e.type === "pointercancel"
+        ? 0
+        : Math.min(3, Math.max(-3, d.speed.velocity()));
+    const top = a.points[0],
+      view = scroll.current;
+    if (!d.handle && a.value < top) {
+      const target = Math.min(
+        top,
+        Math.max(
+          top - view.scrollHeight + view.clientHeight,
+          a.value + v * 175,
+        ),
+      );
+      settle(0, v, target);
+    } else settle(snapIndex(a.points, a.value, v), v);
+  }
   return (
     <div className="home-root" data-snap={stops[snap]}>
       <DayStack ctx={ctx} />
       <section
+        ref={panel}
         className="home-panel"
         data-snap={stops[snap]}
-        data-moving={!!handle.delta}
-        style={{ "--pull": handle.delta + "px" }}
+        onPointerDown={start}
+        onPointerMove={move}
+        onPointerUp={finish}
+        onPointerCancel={finish}
+        onClickCapture={(e) => {
+          if (e.detail && s().block) {
+            e.preventDefault();
+            e.stopPropagation();
+          }
+        }}
+        onWheel={(e) => {
+          if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+          const a = s();
+          a.cancel?.();
+          paint(
+            Math.max(
+              a.points[0] -
+                scroll.current.scrollHeight +
+                scroll.current.clientHeight,
+              Math.min(a.points[2], a.value - e.deltaY),
+            ),
+          );
+          clearTimeout(a.wheel);
+          a.wheel = setTimeout(() => {
+            if (panel.current)
+              settle(
+                snapIndex(a.points, a.value, 0),
+                0,
+                a.value < a.points[0] ? a.value : undefined,
+              );
+          }, 120);
+        }}
       >
         <button
           className="home-handle"
           aria-expanded={snap === 0}
           aria-label="切换统计面板高度"
-          {...handle.handlers}
           onClick={() => settle((snap + 2) % 3)}
         />
-        <div className="home-scroll" ref={scroll}>
+        <div
+          ref={scroll}
+          className="home-scroll"
+          onFocusCapture={(e) => {
+            if (e.target.matches(":focus-visible") && snap !== 0) settle(0);
+          }}
+        >
           <MonthSummary ctx={ctx} />
         </div>
       </section>

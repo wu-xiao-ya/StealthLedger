@@ -70,6 +70,19 @@ function Preferences({ ctx }) {
             <option value="dark">深色</option>
           </select>
         </label>
+        <label>
+          揭膜后自动贴回
+          <select
+            value={options.peelSeconds ?? 5}
+            onChange={(e) => update("peelSeconds", Number(e.target.value))}
+          >
+            {[5, 15, 30, 0].map((s) => (
+              <option key={s} value={s}>
+                {s ? s + " 秒" : "手动贴回"}
+              </option>
+            ))}
+          </select>
+        </label>
         {Object.entries({
           still: "减少动态效果",
           plain: "减少透明度与折射",
@@ -183,6 +196,8 @@ function Sheet({ ctx, title, arg }) {
           </button>
         </>
       );
+    case "调余额":
+      return <AccountEditor ctx={ctx} account={arg} adjust />;
     case "新增账户":
     case "添加账户":
     case "编辑账户":
@@ -308,7 +323,9 @@ export default function App() {
   function open(title, arg) {
     if (
       hidden &&
-      ["编辑账户", "预算", "导入与备份", "历史账单检查"].includes(title)
+      ["调余额", "编辑账户", "预算", "导入与备份", "历史账单检查"].includes(
+        title,
+      )
     )
       return fail("请先显示金额");
     if (!sheet) history.pushState({ sheet: true }, "");
@@ -342,6 +359,7 @@ export default function App() {
   const ctx = {
     ...ledger,
     shift,
+    showWallet: () => go(3),
     setMonth,
     data,
     items,

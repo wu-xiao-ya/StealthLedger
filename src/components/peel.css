@@ -1,0 +1,116 @@
+.peel,
+.peel-glass,
+.peel-canvas,
+.peel-balance {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.peel {
+  z-index: 4;
+  user-select: none;
+  -webkit-user-select: none;
+  color: var(--peel-ink, inherit);
+  --balance-top: 44%;
+}
+.peel-glass {
+  color: var(--peel-tint, #d4ebff);
+  background: linear-gradient(
+    110deg,
+    #fff1,
+    #ffffff30 18%,
+    #fff0 28%,
+    #ffffff12 68%,
+    #ffffff32 76%,
+    #fff0 83%,
+    #fff1
+  );
+  box-shadow:
+    inset 0 1px 1px #fffa,
+    inset 0 -1px 1px #ffffff42;
+  clip-path: var(--attached, inset(0));
+}
+.peel-balance > span,
+.peel-hint,
+.peel-touch > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+.peel-balance > span {
+  position: absolute;
+  top: var(--balance-top);
+  left: 20px;
+  opacity: 0.9;
+}
+.peel-balance strong {
+  display: flex;
+  align-items: center;
+  position: absolute;
+  inset: 0;
+  padding: 72px 12px 0 20px;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+  clip-path: var(--exposed, inset(0 100% 0 0));
+}
+.peel-hint,
+.peel-touch > span {
+  border-radius: 11px;
+  padding: 8px 12px;
+  background: #ffffff30;
+  box-shadow: inset 0 0.5px 1px #ffffff50;
+  position: absolute;
+}
+.peel-hint {
+  color: var(--peel-ink, white);
+  top: calc(var(--balance-top) + 24px);
+  left: 20px;
+}
+.peel-canvas {
+  inset: -100% 0;
+  border-radius: 0;
+  overflow: clip;
+  overflow-clip-margin: 12px;
+}
+.peel-canvas canvas {
+  position: absolute;
+  top: 50%;
+  left: -16px;
+  transform: translateY(-50%);
+  max-width: none;
+  pointer-events: none;
+  filter: drop-shadow(-2px 6px 6px #091e3730);
+}
+.peel-touch {
+  position: absolute;
+  inset: 52px 0 0;
+  width: 100%;
+  pointer-events: auto;
+  touch-action: none;
+  cursor: grab;
+  -webkit-tap-highlight-color: transparent;
+  border-radius: inherit;
+}
+.peel-touch > span {
+  bottom: 10px;
+  right: 16px;
+}
+.peel-touch:active {
+  transform: none;
+  cursor: grabbing;
+}
+.peel-touch:disabled {
+  pointer-events: none;
+}
+.peel[data-phase="open"] .peel-glass,
+.peel:not([data-phase="moving"]) .peel-canvas {
+  visibility: hidden;
+}
+.peel[data-phase="open"] .peel-balance strong {
+  clip-path: none;
+}
+main[data-page="3"] {
+  overflow-x: clip;
+}
