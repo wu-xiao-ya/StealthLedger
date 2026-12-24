@@ -107,8 +107,24 @@ export function validDate(s) {
     /^\d{4}-\d\d-\d\d$/.test(s) && localDay(new Date(s + "T12:00:00")) === s
   );
 }
-export function nextDate(date, anchor) {
+export function planLabel(date, period) {
+  return period === "weekly"
+    ? "每周" + "日一二三四五六"[new Date(date + "T12:00").getDay()]
+    : "每月";
+}
+
+export function planOn(plan, date) {
+  if (plan.paused || date < plan.next) return false;
+  return plan.next === date || (plan.period === "weekly" &&
+    new Date(date + "T12:00").getDay() === new Date(plan.next + "T12:00").getDay());
+}
+
+export function nextDate(date, anchor, period = "monthly") {
   const d = new Date(date + "T12:00:00");
+  if (period === "weekly") {
+    d.setDate(d.getDate() + 7);
+    return localDay(d);
+  }
   d.setMonth(d.getMonth() + 2, 0);
   d.setDate(Math.min(anchor, d.getDate()));
   return localDay(d);
@@ -252,6 +268,6 @@ export function due(plan, rows) {
     t.pending = "疑似重复";
   return [
     ["transactions", t, "add"],
-    ["plans", { ...plan, next: nextDate(plan.next, plan.anchor) }],
+    ["plans", { ...plan, next: nextDate(plan.next, plan.anchor, plan.period) }],
   ];
 }

@@ -10,6 +10,8 @@ import {
   totals,
   uid,
   nextDate,
+  planLabel,
+  planOn,
   due,
 } from "../services/ledger.js";
 
@@ -27,7 +29,7 @@ export function Plans({ ctx }) {
   return (
     <div className="stack">
       <button className="primary" onClick={() => edit({ mode: "remind" })}>
-        新增月度计划
+        新增周期计划
       </button>
       {data.plans.map((p) => (
         <div key={p.id} className="rule">
@@ -35,6 +37,7 @@ export function Plans({ ctx }) {
             {p.entry.merchant} · {fmt(amount(p.entry))}
           </strong>
           <small>
+            {planLabel(p.next, p.period)} ·{" "}
             {p.paused ? "暂停" : p.auto ? "自动" : "提醒"} · {p.next}
           </small>
           <div className="line">
@@ -47,7 +50,12 @@ export function Plans({ ctx }) {
             <button
               onClick={() =>
                 run(() =>
-                  save([["plans", { ...p, next: nextDate(p.next, p.anchor) }]]),
+                  save([
+                    [
+                      "plans",
+                      { ...p, next: nextDate(p.next, p.anchor, p.period) },
+                    ],
+                  ]),
                 )
               }
             >
@@ -79,6 +87,12 @@ export function Plans({ ctx }) {
 
 export function Calendar({ ctx }) {
   const { items, month, days, today, open, data, hidden } = ctx;
+  const schedule = Array.from(
+    { length: days },
+    (_, i) => month + "-" + pad(i + 1),
+  ).flatMap((date) =>
+    data.plans.filter((p) => planOn(p, date)).map((p) => ({ ...p, date })),
+  );
   const grouped = groupBy(items, (t) => t.date);
   const [waves, wave] = useState([]);
   const [annual, setAnnual] = useState(false);
@@ -158,7 +172,7 @@ export function Calendar({ ctx }) {
           const date = month + "-" + pad(i + 1),
             list = grouped.get(date) || [],
             total = totals(list),
-            plan = data.plans.find((p) => !p.paused && p.next === date),
+            plan = schedule.find((p) => p.date === date),
             leading =
               list.reduce(
                 (best, t) => (!best || amount(t) > amount(best) ? t : best),
@@ -215,13 +229,15 @@ export function Calendar({ ctx }) {
       <div className="line">
         <small>每日净支出 · 绿点收入 · 橙点计划</small>
       </div>
-      {data.plans
-        .filter((p) => !p.paused && p.next.startsWith(month))
-        .map((p) => (
-          <button className="line" key={p.id} onClick={() => open("周期账单")}>
-            {p.next} · {p.entry.merchant}
-          </button>
-        ))}
+      {schedule.map((p) => (
+        <button
+          className="line"
+          key={p.id + p.date}
+          onClick={() => open("周期账单")}
+        >
+          {p.date} · {p.entry.merchant} · {planLabel(p.date, p.period)}
+        </button>
+      ))}
     </>
   );
 }

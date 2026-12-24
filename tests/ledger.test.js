@@ -7,6 +7,8 @@ import {
   candidate,
   due,
   nextDate,
+  planOn,
+  planLabel,
   cents,
 } from "../src/services/ledger.js";
 const cash = { id: "cash", opening: 10000 },
@@ -71,4 +73,28 @@ test("same day scheduled charge requires review", () => {
 test("new records with no ID do not own legacy rows", () => {
   validate({ ...refund, id: undefined }, [lunch], [card]);
   validate({ ...lunch, id: undefined, amount: 1 }, [lunch], [card]);
+});
+
+test("weekly plan keeps weekday, skips seven local days and never projects before start", () => {
+  const plan = {
+    id: "week",
+    period: "weekly",
+    next: "2026-12-31",
+    anchor: 31,
+    entry: lunch,
+  };
+  assert.equal(planLabel(plan.next, plan.period), "每周四");
+  assert.equal(planOn(plan, "2026-12-24"), false);
+  assert.equal(planOn(plan, "2027-01-14"), true);
+  assert.equal(planOn(plan, "2027-01-15"), false);
+  assert.equal(planOn({ ...plan, paused: true }, "2027-01-14"), false);
+  const [tx, advanced] = due(plan, []);
+  assert.equal(tx[1].date, plan.next);
+  assert.equal(advanced[1].next, "2027-01-07");
+  assert.equal(planOn(advanced[1], plan.next), false);
+  assert.equal(due(advanced[1], [tx[1]])[1][1].next, "2027-01-14");
+  assert.equal(nextDate("2024-02-22", 22, "weekly"), "2024-02-29");
+  assert.equal(nextDate("2024-02-29", 29, "weekly"), "2024-03-07");
+  assert.equal(nextDate("2026-03-06", 6, "weekly"), "2026-03-13");
+  assert.equal(planLabel("2024-01-31"), "每月");
 });

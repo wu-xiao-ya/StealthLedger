@@ -24,6 +24,7 @@ import {
 import {
   amount,
   kinds,
+  planLabel,
   localDay,
   uid,
   validate,
@@ -265,6 +266,7 @@ export function Editor({ ctx, initial }) {
       ? String(amount(initial) / 100)
       : "",
   );
+  const [period, setPeriod] = useState("monthly");
   const [mode, select] = useState(initial?.mode || "book");
   const patch = (obj) => set({ ...t, ...obj });
   const move = ["transfer", "repay"].includes(t.type);
@@ -390,6 +392,7 @@ export function Editor({ ctx, initial }) {
               {
                 id: uid(),
                 entry,
+                period,
                 anchor: Number(t.date.slice(-2)),
                 next: t.date,
                 auto: mode === "auto",
@@ -568,11 +571,29 @@ export function Editor({ ctx, initial }) {
           >
             <option value="book">记一笔</option>
             <option value="template">保存为快捷模板</option>
-            <option value="remind">每月 · 打开应用时提醒</option>
-            <option value="auto">每月 · 到期打开应用自动入账</option>
+            <option value="remind">到期提醒</option>
+            <option value="auto">到期打开应用自动入账</option>
           </select>
         )}
       </div>
+      {(mode === "auto" || mode === "remind") && (
+        <div className="segments" role="group" aria-label="重复周期">
+          {["weekly", "monthly"].map((key) => (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={period === key}
+              onClick={() => setPeriod(key)}
+            >
+              {t.date
+                ? planLabel(t.date, key)
+                : key === "weekly"
+                  ? "每周"
+                  : "每月"}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="pair">
         <input
           aria-label="日期"

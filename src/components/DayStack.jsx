@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { Eye, EyeOff, Plus, Settings } from "lucide-react";
-import { booked, localDay, totals } from "../services/ledger";
+import { booked, localDay, totals, planOn } from "../services/ledger";
 import { reduced, spring, tick, tracker } from "../motion";
 import { CategoryGlyph } from "./CategoryGlyph";
 import "./day-stack.css";
@@ -233,7 +233,7 @@ export default function DayStack({ ctx }) {
 
   const { byDay, scheduled } = useMemo(() => {
     const byDay = new Map();
-    const scheduled = new Map();
+    const scheduled = [];
     for (const row of rows) {
       if (!booked(row)) continue;
       if (!byDay.has(row.date)) byDay.set(row.date, []);
@@ -241,8 +241,7 @@ export default function DayStack({ ctx }) {
     }
     for (const plan of data.plans) {
       if (plan.paused) continue;
-      if (!scheduled.has(plan.next)) scheduled.set(plan.next, []);
-      scheduled.get(plan.next).push(plan.entry);
+      scheduled.push(plan);
     }
     return { byDay, scheduled };
   }, [rows, data.plans]);
@@ -255,8 +254,10 @@ export default function DayStack({ ctx }) {
         date.setDate(date.getDate() + offset);
         const day = localDay(date);
         const entries = byDay.get(day);
-        const planned = !entries && scheduled.has(day);
-        const list = entries || scheduled.get(day) || [];
+        const list =
+          entries ||
+          scheduled.filter((p) => planOn(p, day)).map((p) => p.entry);
+        const planned = !entries && list.length > 0;
         const categories = [...new Set(list.map((row) => row.category))]
           .slice(0, 4)
           .map((id) => ctx.category(id));

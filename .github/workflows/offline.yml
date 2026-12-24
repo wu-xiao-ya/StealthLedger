@@ -74,4 +74,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$TAG" "$APK" SHA256SUMS certificate.txt manifest.xml --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "影记离线版 $TAG" --notes "影记 2.3：连续日期票堆、独立三档月度统计、快捷模板排序、钱包选卡与二维卷膜、自动贴回和手动调余额。账户余额为本地账面值，不连接银行。升级前请导出 JSON 备份，再覆盖安装，勿卸载旧版。Android 真机手感和支付识别待验证。"
+          gh release create "$TAG" "$APK" SHA256SUMS certificate.txt manifest.xml --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "影记离线版 $TAG" --notes "影记 2.3.1：新增周度周期账单，按首次日期的星期几重复，支持提醒、打开应用时自动入账、暂停与跳过。首页和日历预览未来周度计划。旧计划保持月度。升级前请导出 JSON 备份，再覆盖安装，勿卸载旧版。"

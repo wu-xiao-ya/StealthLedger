@@ -150,7 +150,14 @@ async function parseBill(text, rows) {
       ? "wechat"
       : "alipay";
   const added = [],
-    ids = new Set(await Promise.all(rows.map((r) => r.external).filter(Boolean).map(reference)));
+    ids = new Set(
+      await Promise.all(
+        rows
+          .map((r) => r.external)
+          .filter(Boolean)
+          .map(reference),
+      ),
+    );
   let skipped = 0;
   for (const line of lines.slice(head + 1)) {
     const read = (re) =>
@@ -229,6 +236,8 @@ export function DataTools({ ctx }) {
       for (const p of d.plans)
         if (
           !validDate(p.next) ||
+          (p.period !== undefined &&
+            !["weekly", "monthly"].includes(p.period)) ||
           !(p.anchor >= 1 && p.anchor <= 31) ||
           !p.entry
         )
