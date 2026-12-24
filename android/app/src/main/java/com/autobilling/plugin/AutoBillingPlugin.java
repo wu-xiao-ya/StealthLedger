@@ -333,7 +333,7 @@ public class AutoBillingPlugin extends Plugin {
     @PluginMethod
     public void acknowledgeTransactions(PluginCall call) {
         try {
-            TransactionReceiver.update(getContext(), null, call.getArray("ids"));
+            TransactionReceiver.acknowledge(getContext(), call.getArray("ids"));
             call.resolve();
         } catch (Exception e) { call.reject("队列确认失败"); }
     }

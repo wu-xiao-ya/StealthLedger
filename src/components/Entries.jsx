@@ -1,4 +1,10 @@
 import { useState } from "react";
+import { MatchInfo, PaymentInfo } from "./History";
+import {
+  checkSnapshot,
+  decisionChanges,
+  scanHistory,
+} from "../services/history";
 import {
   Utensils,
   ShoppingBag,
@@ -128,14 +134,48 @@ export function Editor({ ctx, initial }) {
     ...initial,
   });
   const [value, change] = useState(
-    initial?.amount != null ? String(amount(initial) / 100) : "",
+    initial?.amount != null || initial?.cents != null
+      ? String(amount(initial) / 100)
+      : "",
   );
   const [mode, select] = useState(initial?.mode || "book");
   const patch = (obj) => set({ ...t, ...obj });
   const move = ["transfer", "repay"].includes(t.type);
   const refund = t.type === "refund";
   const original = rows.find((r) => r.id === t.original);
-  const matched = rows.find((r) => r.id === t.match);
+  const [snapshot] = useState(data);
+  const [issue] = useState(
+    () =>
+      initial?.pending &&
+      scanHistory(data).find((item) => item.row.id === initial.id),
+  );
+  function saveChecked(changes) {
+    if (!initial?.id) return save(changes);
+    return save((current) => {
+      checkSnapshot(snapshot, current);
+      return typeof changes === "function" ? changes(current) : changes;
+    });
+  }
+  function resolvePending(action, targetId) {
+    const merge = action === "merge";
+    if (
+      !confirm(
+        merge
+          ? "合并到所选原账，已入账金额不变？"
+          : "忽略这条待核对记录，已入账金额不变？",
+      )
+    )
+      return;
+    run(
+      async () => {
+        await saveChecked((current) =>
+          decisionChanges(current, [{ id: initial.id, action, targetId }]),
+        );
+        close();
+      },
+      merge ? "已合并" : "已忽略",
+    );
+  }
   const returned = sum(
     rows.filter((r) => r.original === t.id && t.id && !r.pending),
   );
@@ -161,6 +201,9 @@ export function Editor({ ctx, initial }) {
           to: move ? t.to : "",
           original: refund ? t.original : "",
           pending: false,
+          reviewed: !!t.id,
+          match: undefined,
+          matches: undefined,
           category: refund ? original?.category : move ? "" : t.category,
           modified: Date.now(),
         };
@@ -178,7 +221,7 @@ export function Editor({ ctx, initial }) {
           if (t.id && t.type === "expense")
             for (const r of rows.filter((r) => r.original === t.id))
               changes.push(["transactions", { ...r, category: t.category }]);
-          await save(changes);
+          await saveChecked(changes);
         } else if (mode === "template")
           await save([["templates", { id: uid(), entry }]]);
         else
@@ -201,43 +244,32 @@ export function Editor({ ctx, initial }) {
   }
   return (
     <div className="stack">
-      {matched && t.pending && (
-        <button
-          onClick={() =>
-            run(async () => {
-              if (!confirm("将本条来源关联到已有流水，不重复计入？")) return;
-              await save([
-                [
-                  "transactions",
-                  {
-                    ...matched,
-                    external: matched.external || t.external,
-                    sources: [...(matched.sources || []), t.source],
-                    modified: Date.now(),
-                  },
-                ],
-                ["transactions", t.id, "delete"],
-              ]);
-              close();
-            }, "已合并")
-          }
-        >
-          与已有流水合并
-        </button>
-      )}
       {t.pending && (
-        <aside>
-          {t.pending} ·{" "}
-          {t.source === "notification"
-            ? "通知"
-            : t.source === "plan"
-              ? "周期"
-              : "支付记录"}
-          {matched && (
-            <p>
-              已有：{matched.date} {matched.time} {matched.merchant}{" "}
-              {fmt(amount(matched))}
-            </p>
+        <aside className="stack">
+          <strong>{t.pending} · 尚未计入收支</strong>
+          <PaymentInfo row={initial} ctx={ctx} />
+          <small>
+            {initial.reason ||
+              (issue?.matches.length
+                ? "请核对是否为独立交易"
+                : "请核对金额、商户和收支方向")}
+          </small>
+          {issue?.matches.map((match) => (
+            <div key={match.target.id}>
+              <MatchInfo ctx={ctx} match={match} />
+              {!match.blocked && (
+                <button
+                  onClick={() => resolvePending("merge", match.target.id)}
+                >
+                  合并到此原账 · 金额不变
+                </button>
+              )}
+            </div>
+          ))}
+          {issue && !issue.blocked && (
+            <button onClick={() => resolvePending("ignore")}>
+              忽略 · 金额不变
+            </button>
           )}
         </aside>
       )}
@@ -380,7 +412,7 @@ export function Editor({ ctx, initial }) {
         ))}
       </div>
       <div className="line">
-        {t.id && (
+        {t.id && (!issue || issue.blocked) && (
           <button
             aria-label="删除"
             className="danger"
@@ -389,7 +421,7 @@ export function Editor({ ctx, initial }) {
                 if (rows.some((r) => r.original === t.id))
                   throw Error("请先删除关联退款");
                 if (confirm("移除此记录？已生成的周期不会再次补记。")) {
-                  await save([["transactions", t.id, "delete"]]);
+                  await saveChecked([["transactions", t.id, "delete"]]);
                   close();
                 }
               })
@@ -400,7 +432,10 @@ export function Editor({ ctx, initial }) {
         )}
         <button className="primary grow" onClick={submit}>
           {t.pending
-            ? "确认为独立交易"
+            ? "确认独立入账 · " +
+              kinds[t.type] +
+              " " +
+              (Number(value) > 0 ? fmt(Math.round(Number(value) * 100)) : "")
             : mode === "book"
               ? "保存账单"
               : "保存设置"}

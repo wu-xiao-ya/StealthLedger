@@ -283,6 +283,9 @@ footer {
   padding: 10px;
   background: var(--light);
 }
+.payment-info {
+  overflow-wrap: anywhere;
+}
 input:not([type="checkbox"]),
 select {
   border-radius: 8px;

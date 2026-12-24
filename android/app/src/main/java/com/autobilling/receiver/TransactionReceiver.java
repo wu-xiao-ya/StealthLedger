@@ -11,50 +11,24 @@ import com.autobilling.service.BillingAccessibilityService;
 
 import org.json.JSONObject;
 
-import java.io.BufferedReader;
-import java.io.File;
+import android.widget.Toast;
 
 public class TransactionReceiver extends BroadcastReceiver {
-
     private static final String TAG = "AutoBilling-Receiver";
-    private static final String DATA_FILE = "captured_transactions.json";
     public static volatile Runnable onQueued;
+    private static CaptureQueue queue;
 
-    private static android.util.AtomicFile queue(Context context) {
-        return new android.util.AtomicFile(new File(context.getFilesDir(), DATA_FILE));
+    private static synchronized CaptureQueue queue(Context context) {
+        if (queue == null) queue = new CaptureQueue(context.getApplicationContext());
+        return queue;
     }
 
-    public static synchronized org.json.JSONArray pending(Context context) throws Exception {
-        org.json.JSONArray items = new org.json.JSONArray();
-        android.util.AtomicFile file = queue(context);
-        if (!file.getBaseFile().exists() && !new File(file.getBaseFile() + ".bak").exists()) return items;
-        try (BufferedReader reader = new BufferedReader(new java.io.InputStreamReader(file.openRead(), "UTF-8"))) {
-            String line;
-            while ((line = reader.readLine()) != null) {
-                if (!line.trim().isEmpty()) items.put(new JSONObject(line));
-            }
-        }
-        return items;
+    public static org.json.JSONArray pending(Context context) throws Exception {
+        return queue(context).read();
     }
 
-    // Same process for receiver and bridge. Retain events arriving between read and acknowledgement.
-    public static synchronized void update(Context context, JSONObject append, org.json.JSONArray ids) throws Exception {
-        org.json.JSONArray items = pending(context);
-        java.util.HashSet<String> done = new java.util.HashSet<>();
-        for (int i = 0; i < ids.length(); i++) done.add(ids.getString(i));
-        if (append != null) items.put(append);
-        android.util.AtomicFile file = queue(context);
-        java.io.FileOutputStream out = file.startWrite();
-        try {
-            for (int i = 0; i < items.length(); i++) {
-                JSONObject tx = items.getJSONObject(i);
-                if (!done.contains(tx.getString("id"))) out.write((tx.toString() + "\n").getBytes("UTF-8"));
-            }
-            file.finishWrite(out);
-        } catch (Exception e) {
-            file.failWrite(out);
-            throw e;
-        }
+    public static void acknowledge(Context context, org.json.JSONArray ids) throws Exception {
+        queue(context).acknowledge(ids);
     }
 
     @Override
@@ -65,15 +39,23 @@ public class TransactionReceiver extends BroadcastReceiver {
         try {
             JSONObject item = new JSONObject();
             item.put("id", java.util.UUID.randomUUID().toString());
+            item.put("capturedAt", System.currentTimeMillis());
             item.put("amount", data.getDouble("amount"));
-            for (String k : new String[]{"merchant", "platform", "source", "date", "time", "type"}) {
-                item.put(k, data.getString(k, ""));
+            for (String k : new String[]{"merchant", "platform", "source", "date", "time", "type", "session", "pageId", "external", "confidence", "reason", "eventKey"}) {
+                if (data.containsKey(k)) item.put(k, data.getString(k, ""));
             }
-            update(context, item, new org.json.JSONArray());
-            Runnable listener = onQueued;
-            if (listener != null) listener.run();
+            queue(context).open().execSQL("INSERT INTO inbox VALUES (?,?)",
+                new Object[]{item.getString("id"), item.toString()});
         } catch (Exception e) {
             Log.e(TAG, "Capture queue write failed");
+            Toast.makeText(context, "影记保存失败，请手动核对本次付款", Toast.LENGTH_LONG).show();
+            return;
+        }
+        try {
+            Runnable listener = onQueued;
+            if (listener != null) listener.run();
+        } catch (RuntimeException e) {
+            Log.w(TAG, "UI unavailable; event retained");
         }
     }
 }

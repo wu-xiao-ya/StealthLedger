@@ -2,7 +2,8 @@ import { useState, useEffect, useCallback } from "react";
 import { Capacitor } from "@capacitor/core";
 import bridge from "../services/autoBilling.ts";
 import { commit, getAll, snapshot, initDefaultData } from "../services/db.js";
-import { candidate, due, localDay } from "../services/ledger.js";
+import { due, localDay } from "../services/ledger.js";
+import { syncCaptures } from "../services/captures.js";
 
 let tail = Promise.resolve();
 function serial(action) {
@@ -27,9 +28,15 @@ export function useLedger() {
     let live = true,
       timer,
       working = false,
+      requested = false,
       initialized = false;
     async function sync() {
-      if (!live || working || document.hidden) return;
+      if (!live || document.hidden) return;
+      if (working) {
+        requested = true;
+        return;
+      }
+      requested = false;
       working = true;
       try {
         if (!initialized)
@@ -52,23 +59,19 @@ export function useLedger() {
           : [];
         await serial(async () => {
           if (!live) return;
-
+          await syncCaptures(incoming, {
+            commit,
+            getAll,
+            refresh: async () => set(await snapshot()),
+            acknowledge: (options) => bridge.acknowledgeTransactions(options),
+            warn: fail,
+          });
           const plans = (await getAll("plans")).filter(
             (p) => p.auto && !p.paused && p.next <= localDay(),
           );
-          if (!plans.length && !incoming.length) return;
+          if (!plans.length) return;
           const rows = await getAll("transactions");
-          const seen = new Set((await getAll("events")).map((e) => e.id));
           const changes = [];
-          for (const raw of incoming) {
-            if (seen.has(raw.id)) continue;
-            seen.add(raw.id);
-            changes.push(["events", { id: raw.id }, "add"]);
-            if (rows.some((r) => r.id === raw.id)) continue;
-            const t = candidate(raw, rows);
-            changes.push(["transactions", t, "add"]);
-            rows.push(t);
-          }
           for (let plan of plans) {
             for (let n = 0; n < 120 && plan.next <= localDay(); n++) {
               const ops = due(plan, rows);
@@ -81,15 +84,12 @@ export function useLedger() {
             await commit(changes);
             set(await snapshot());
           }
-          if (incoming.length)
-            await bridge.acknowledgeTransactions({
-              ids: incoming.map((t) => t.id),
-            });
         });
       } catch (e) {
         if (live) fail(e.message);
       } finally {
         working = false;
+        if (requested) void sync();
       }
     }
     const listener = native ? bridge.addListener("queued", sync) : null;

@@ -73,13 +73,29 @@ export async function commit(changes, replace = false) {
     const tx = db.transaction(tables, "readwrite");
     tx.oncomplete = () => resolve();
     tx.onabort = () => reject(tx.error || Error("写入失败"));
-    try {
-      if (replace) for (const name of tables) tx.objectStore(name).clear();
-      for (const [name, value, action = "put"] of changes)
-        tx.objectStore(name)[action](value);
-    } catch (err) {
-      tx.abort();
-      reject(err);
+    function write(data) {
+      try {
+        const operations =
+          typeof changes === "function" ? changes(data) : changes;
+        if (replace) for (const name of tables) tx.objectStore(name).clear();
+        for (const [name, value, action = "put"] of operations)
+          tx.objectStore(name)[action](value);
+      } catch (err) {
+        tx.abort();
+        reject(err);
+      }
+    }
+    if (typeof changes !== "function") return write();
+    // 在写事务内读取并同步校验预览，避免跨窗口修改插入校验与提交之间。
+    const data = {};
+    const names = ["transactions", "events", "accounts"];
+    let remaining = names.length;
+    for (const name of names) {
+      const request = tx.objectStore(name).getAll();
+      request.onsuccess = () => {
+        data[name] = request.result;
+        if (--remaining === 0) write(data);
+      };
     }
   });
 }

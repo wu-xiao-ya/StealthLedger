@@ -1,3 +1,4 @@
+import { reference } from "../services/reference.js";
 import { useState } from "react";
 import Papa from "papaparse";
 import { Rows } from "./Entries";
@@ -135,7 +136,7 @@ async function excel(ctx) {
     "影记-" + localDay() + ".xlsx",
   );
 }
-function parseBill(text, rows) {
+async function parseBill(text, rows) {
   const lines = Papa.parse(text, { skipEmptyLines: true, delimiter: "," }).data;
   const head = lines.findIndex(
     (l) =>
@@ -149,7 +150,7 @@ function parseBill(text, rows) {
       ? "wechat"
       : "alipay";
   const added = [],
-    ids = new Set(rows.map((r) => r.external).filter(Boolean));
+    ids = new Set(await Promise.all(rows.map((r) => r.external).filter(Boolean).map(reference)));
   let skipped = 0;
   for (const line of lines.slice(head + 1)) {
     const read = (re) =>
@@ -160,7 +161,7 @@ function parseBill(text, rows) {
       state = read(/状态/);
     const raw = read(/金额/).replace(/[¥￥,\s]/g, "");
     const ref = read(/交易单号|交易订单号|^交易号$/);
-    const external = ref ? platform + ":" + ref : "";
+    const external = ref ? await reference(platform + ":" + ref) : "";
     if (
       !validDate(day) ||
       !["收入", "支出"].includes(direction) ||
@@ -249,7 +250,7 @@ export function DataTools({ ctx }) {
       return;
     }
     if (text.includes("�")) text = new TextDecoder("gb18030").decode(bytes);
-    set(parseBill(text, rows));
+    set(await parseBill(text, rows));
   }
   return (
     <div className="stack">

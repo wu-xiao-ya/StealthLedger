@@ -17,9 +17,15 @@ jobs:
           distribution: temurin
           java-version: 21
       - run: npm ci
-      - run: node --test tests/ledger.test.js
+      - run: npm run lint
+      - run: node --test tests/*.test.js
+      - name: Replay payment recognition fixtures
+        run: |
+          mkdir -p build/payment-test
+          javac -encoding UTF-8 -d build/payment-test android/app/src/main/java/com/autobilling/service/PaymentRecognizer.java tests/PaymentTest.java
+          java -cp build/payment-test com.autobilling.service.PaymentTest
       - run: npm run cap-sync
-      - run: bash gradlew :app:assembleRelease
+      - run: bash gradlew :app:testDebugUnitTest :app:assembleRelease
         working-directory: android
       - uses: actions/upload-artifact@v6
         with:
@@ -68,4 +74,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$TAG" "$APK" SHA256SUMS certificate.txt manifest.xml --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "影记离线版 $TAG" --notes "影记 2.0 离线版：每日小票、日历、钱包、退款与还款、月度计划、月年报、CSV 导入与 JSON 备份。采集限微信和支付宝，移除剪贴板监听。计划在打开应用时处理。覆盖安装前请先导出旧账备份，勿卸载旧版。尚未完成真机支付及厂商系统兼容性验证。"
+          gh release create "$TAG" "$APK" SHA256SUMS certificate.txt manifest.xml --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "影记离线测试版 $TAG" --notes "微信、支付宝识别与跨来源去重，商户补全，待核对与历史账单检查。请先导出 JSON 备份再覆盖安装，不要卸载旧版。历史检查仅确认后修改。真机支付、厂商后台限制及覆盖升级待验证。"

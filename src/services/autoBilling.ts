@@ -51,8 +51,14 @@ export interface AutoCapturedTx {
   platform: string;
   type: string;
   source: string;
-  category: string;
-  note: string;
+  capturedAt?: number;
+  pageId?: string;
+  session?: string;
+  external?: string;
+  confidence?: 'high' | 'low';
+  reason?: string;
+  eventKey?: string;
+  queueError?: string;
 }
 
 const AutoBilling = registerPlugin<AutoBillingPlugin>('AutoBilling');

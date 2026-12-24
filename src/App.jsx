@@ -34,6 +34,7 @@ import {
   Report,
 } from "./components/Views";
 import { Editor, Rows } from "./components/Entries";
+import { History } from "./components/History";
 import { Search, DataTools } from "./components/DataTools";
 import CategoryManager from "./components/CategoryManager";
 import BudgetTracker from "./components/BudgetTracker";
@@ -80,6 +81,9 @@ function Preferences({ ctx }) {
           />
         </label>
       ))}
+      <button onClick={() => open("历史账单检查")}>
+        一键检查历史账单 <ChevronRight size={16} />
+      </button>
       {["全部流水", "导入与备份", "分类管理", "预算", "周期账单"].map((s) => (
         <button key={s} onClick={() => open(s)}>
           {s}
@@ -131,6 +135,8 @@ function Sheet({ ctx, title, arg }) {
       return <Editor ctx={ctx} initial={arg} />;
     case "待核对":
       return <Rows ctx={ctx} items={rows.filter((t) => t.pending)} />;
+    case "历史账单检查":
+      return <History ctx={ctx} />;
     case "全部流水":
       return <Search ctx={ctx} filter={arg} />;
     case "导入与备份":
@@ -278,7 +284,10 @@ export default function App() {
   }, [sheet]);
   if (!data) return <main>{error || "影记 · 正在读取账本"}</main>;
   function open(title, arg) {
-    if (hidden && ["编辑账户", "预算", "导入与备份"].includes(title))
+    if (
+      hidden &&
+      ["编辑账户", "预算", "导入与备份", "历史账单检查"].includes(title)
+    )
       return fail("请先显示金额");
     if (!sheet) history.pushState({ sheet: true }, "");
     fail("");
