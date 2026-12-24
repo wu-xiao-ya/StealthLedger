@@ -1,0 +1,215 @@
+.wallet-deck {
+  padding: 8px 0 18px;
+}
+.wallet-card {
+  position: relative;
+}
+.wallet-card + .wallet-card {
+  margin-top: -18px;
+}
+.wallet-card.expanded + .wallet-card {
+  margin-top: 12px;
+}
+.wallet-surface {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  color: white;
+  background: linear-gradient(
+    120deg,
+    var(--card-color),
+    color-mix(in srgb, var(--card-color), black 35%)
+  );
+  box-shadow:
+    0 -3px 10px #07152c24,
+    0 4px 12px var(--glow);
+  border-radius: 18px;
+  padding: 0 8px 0 18px;
+  height: 80px;
+  transition: height 320ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.wallet-cover,
+.wallet-surface::before {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: -2;
+  opacity: 0.78;
+}
+.wallet-surface::before {
+  content: "";
+  z-index: -1;
+  opacity: 0.55;
+  background: linear-gradient(155deg, #0007, #0004 62%, #0007);
+  box-shadow: inset 0 1px #fff4;
+  border-radius: inherit;
+}
+.wallet-title {
+  gap: 12px;
+  min-height: 62px;
+  font-size: 17px;
+  touch-action: pan-x;
+  user-select: none;
+}
+.wallet-title svg:last-child {
+  transition: transform 0.25s;
+}
+.wallet-title[aria-expanded="true"] svg:last-child {
+  transform: rotate(180deg);
+}
+.wallet-card.expanded .wallet-surface {
+  height: 216px;
+}
+.wallet-details {
+  margin: 0;
+}
+.wallet-details small {
+  color: white;
+  margin-bottom: 8px;
+}
+.wallet-rows {
+  padding: 4px;
+}
+.wallet-film {
+  isolation: isolate;
+  position: absolute;
+  inset: 62px 0 0;
+  width: 100%;
+  height: 154px;
+  padding: 0 22px;
+  background: transparent;
+  overflow: hidden;
+  justify-content: space-between;
+  user-select: none;
+  touch-action: pan-y;
+  cursor: grab;
+}
+.wallet-film:active {
+  transform: none;
+  cursor: grabbing;
+}
+.wallet-film:disabled {
+  opacity: 1;
+}
+.wallet-amount {
+  font-size: 24px;
+  margin-left: auto;
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 0 42px 0 12px;
+  clip-path: polygon(
+    calc(var(--edge) + var(--curl) * 0.5) 0,
+    100% 0,
+    100% 100%,
+    calc(var(--edge) - var(--curl) * 0.5) 100%
+  );
+  font-weight: 650;
+  line-height: 1.1;
+}
+/* The skewed mask edge and folded strip share the same midpoint. */
+.wallet-mask {
+  position: absolute;
+  inset: 0;
+  padding: 0 22px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 24px;
+  background:
+    linear-gradient(
+      115deg,
+      #fff1,
+      #fff4 25%,
+      transparent 45%,
+      #fff2 84%,
+      #fff1
+    ),
+    color-mix(in srgb, var(--card-color), transparent 62%);
+  box-shadow:
+    inset 0 1px #fffa,
+    inset 0 -1px #fff5;
+  border-radius: inherit;
+  clip-path: polygon(
+    0 0,
+    calc(var(--edge) + var(--curl) * 0.5) 0,
+    calc(var(--edge) - var(--curl) * 0.5) 100%,
+    0 100%
+  );
+}
+.wallet-fold {
+  position: absolute;
+  top: -5%;
+  left: var(--edge);
+  height: 110%;
+  width: calc(var(--curl) * 0.64);
+  transform: translateX(-96%) skewX(var(--skew));
+  background: linear-gradient(
+    90deg,
+    #ffffff36,
+    #fff9 27%,
+    #fffe 63%,
+    #fff8 79%,
+    #14223955
+  );
+  box-shadow:
+    -5px 2px 8px #0004,
+    6px 1px 9px #0006;
+  pointer-events: none;
+}
+.wallet-preview {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.wallet-swatches {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.wallet-swatches button {
+  flex: 1;
+}
+.wallet-swatches span {
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  color: white;
+  border-radius: 50%;
+}
+.wallet-swatches input[type="color"] {
+  width: 36px;
+  padding: 2px;
+  cursor: pointer;
+}
+.wallet-details small {
+  position: absolute;
+  top: 80px;
+  left: 22px;
+  z-index: 1;
+  pointer-events: none;
+}
+.wallet-film {
+  border-radius: 0;
+  overflow: hidden;
+}
+.wallet-mask {
+  border-radius: inherit;
+}
+.wallet-fold {
+  border-radius: 0 2px 8px 18px;
+}
+.wallet-card.expanded .wallet-surface {
+  box-shadow: 0 12px 20px var(--glow);
+}
+.wallet-film > svg {
+  margin-left: auto;
+}
+.wallet-film .wallet-amount {
+  font-size: clamp(14px, 22px, 24px);
+}

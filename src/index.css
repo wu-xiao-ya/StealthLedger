@@ -462,6 +462,15 @@ input.number:not([type="checkbox"]) {
   width: 100%;
   margin: 16px 0;
 }
+.report-summary.summary {
+  padding: 14px 0 4px;
+}
+.report-summary .line {
+  padding: 4px 0;
+}
+.bar.pie-row {
+  margin: 3px 0;
+}
 .bar progress {
   grid-column: 1/-1;
 }
@@ -699,14 +708,29 @@ main > header.line {
   width: 40px;
   height: 40px;
 }
-.dock {
+.nav-wrap {
   position: fixed;
-  z-index: 5;
-  bottom: max(18px, env(safe-area-inset-bottom));
-  width: min(91%, 540px);
+  z-index: 6;
+  bottom: max(14px, env(safe-area-inset-bottom));
+  width: min(94%, 550px);
   left: 50%;
   transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  pointer-events: none;
+}
+.nav-wrap > .lens {
+  pointer-events: auto;
   background: color-mix(in srgb, var(--paper) 42%, transparent);
+}
+.dock {
+  flex: 1;
+}
+.search-lens,
+.search-lens button[title] {
+  width: 56px;
+  height: 56px;
 }
 .dock:before {
   backdrop-filter: var(--optic) blur(12px) saturate(1.55);
@@ -746,8 +770,8 @@ nav [aria-current="true"] {
 }
 .add {
   border-radius: 50%;
-  width: 50px;
-  height: 50px;
+  width: min(100%, 46px);
+  height: 46px;
   margin: auto;
   color: white;
   background: linear-gradient(150deg, #57afff, #125ff2 75%);
@@ -965,5 +989,161 @@ nav:before {
 @media (prefers-reduced-motion: reduce) {
   *:before {
     transition: none !important;
+  }
+}
+main[data-page="0"] {
+  padding: 0;
+  height: 100dvh;
+  overflow: hidden;
+}
+main:not([data-page="0"]) {
+  background: linear-gradient(175deg, var(--light), transparent 340px);
+  min-height: 100dvh;
+}
+main > header.line {
+  padding-top: 14px;
+}
+.app .icon-library {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(42px, 1fr));
+  gap: 5px;
+  max-height: 192px;
+  overflow: auto;
+  padding: 5px;
+  margin-top: 8px;
+}
+.icon-library button {
+  width: 100%;
+  border-radius: 12px;
+}
+.preferences section {
+  background: var(--paper);
+  border-radius: 18px;
+  padding: 0 14px;
+  margin-top: 14px;
+}
+.preferences section button {
+  width: 100%;
+  justify-content: flex-start;
+  min-height: 50px;
+  gap: 12px;
+  border-bottom: 1px solid var(--border);
+}
+.preferences section button svg:last-child {
+  margin-left: auto;
+}
+.preferences section button svg:first-child {
+  width: 19px;
+  color: var(--accent);
+}
+.preferences section > :last-child {
+  border: 0;
+}
+.preferences h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.sheet:has(.preferences) {
+  background: var(--bg);
+}
+.app .calendar {
+  border-radius: 25px;
+  gap: 4px;
+  padding: 14px 8px;
+  background: var(--glass);
+  box-shadow:
+    0 8px 24px var(--glow),
+    inset 0 1px 3px var(--shine);
+  backdrop-filter: blur(14px);
+}
+.calendar > small {
+  padding-bottom: 6px;
+}
+.calendar button {
+  background: var(--field);
+  border-radius: 12px;
+  min-height: 60px;
+}
+.calendar .today {
+  background: var(--accent);
+}
+.date-face {
+  display: grid;
+  place-items: center;
+  height: 28px;
+}
+.date-face > span {
+  background: var(--paper);
+  padding: 3px;
+  border-radius: 8px;
+}
+.day-number {
+  position: absolute;
+  right: 0;
+  top: 0;
+  font-size: 10px;
+  background: var(--paper);
+  color: var(--ink);
+  border-radius: 6px;
+  padding: 0 2px;
+}
+.calendar-heading button {
+  background: var(--glass);
+  padding: 0 14px;
+  border-radius: 30px;
+  box-shadow: inset 0 1px var(--shine);
+}
+.year-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-top: 18px;
+}
+.year-grid button {
+  background: var(--paper);
+  padding: 10px;
+  border-radius: 16px;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.year-grid button[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.year-grid span {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  width: 100%;
+  height: 54px;
+  align-content: start;
+  row-gap: 4px;
+}
+.year-grid i {
+  background: var(--border);
+  width: 5px;
+  height: 5px;
+  border-radius: 100%;
+}
+.year-grid i.booked {
+  background: var(--accent);
+}
+.plain .calendar {
+  background: var(--paper);
+  backdrop-filter: none;
+}
+@media (max-width: 360px) {
+  .nav-wrap {
+    gap: 5px;
+  }
+  .search-lens,
+  .search-lens button[title] {
+    width: 46px;
+    height: 46px;
+  }
+  .app .calendar {
+    gap: 2px;
+  }
+  .calendar button small {
+    font-size: 10px;
   }
 }

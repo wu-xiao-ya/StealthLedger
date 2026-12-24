@@ -74,4 +74,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$TAG" "$APK" SHA256SUMS certificate.txt manifest.xml --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "影记离线测试版 $TAG" --notes "微信、支付宝识别与跨来源去重，商户补全，待核对与历史账单检查。请先导出 JSON 备份再覆盖安装，不要卸载旧版。历史检查仅确认后修改。真机支付、厂商后台限制及覆盖升级待验证。"
+          gh release create "$TAG" "$APK" SHA256SUMS certificate.txt manifest.xml --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "影记离线版 $TAG" --notes "日期票堆和独立月度面板、钱包揭膜与自定义封面、年度日历、小票流水、连续记账与加减键盘、分类图标和扇形图。保留离线自动记账。请先导出 JSON 备份后覆盖安装，不要卸载旧版。实际手机动效、系统兼容性和支付识别待真机验证。"

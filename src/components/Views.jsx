@@ -1,27 +1,13 @@
-import { Lens } from "./Lens";
-import { useState, useRef, useEffect } from "react";
-import {
-  Eye,
-  EyeOff,
-  Plus,
-  ChevronRight,
-  WalletCards,
-  CalendarDays,
-  Trash2,
-  Pause,
-  Play,
-  ReceiptText,
-  Settings2,
-} from "lucide-react";
-import { Ticket, Rows } from "./Entries";
+import { lazy, Suspense } from "react";
+import { ChartPie, ChartBar } from "lucide-react";
+import { CategoryGlyph } from "./CategoryGlyph";
+import { useState } from "react";
+import { ChevronRight, Trash2, Pause, Play, CalendarDays } from "lucide-react";
 import {
   amount,
-  balance,
   localDay,
   pad,
   totals,
-  sum,
-  cents,
   uid,
   nextDate,
   due,
@@ -91,149 +77,76 @@ export function Plans({ ctx }) {
   );
 }
 
-export function Overview({ ctx }) {
-  const { month, items, data, fmt, open, edit, run, save, rows, days, today } =
-    ctx;
-  const m = totals(items),
-    pending = rows.filter((t) => t.pending);
-  const limit = sum(data.budgets.filter((b) => b.period === "monthly"));
-  const left = limit - m.expense;
-  const remaining = days - (today.startsWith(month) ? +today.slice(-2) - 1 : 0);
-  const plans = data.plans.filter((p) => !p.paused && p.next <= today);
-  const [summary, flip] = useState(false);
-  const [fan, setFan] = useState(false);
-  const groups = [...groupBy(items, (t) => t.date)];
-  const timer = useRef(),
-    held = useRef(false);
-  return (
-    <>
-      <section className="summary balance">
-        <button onClick={() => flip(!summary)}>
-          <small>{summary ? "本月净流量" : "本月净支出"}</small>
-          <strong>¥ {fmt(summary ? m.net : m.expense)}</strong>
-        </button>
-        <button className="budgetLink" onClick={() => open("预算")}>
-          <span>
-            收入 <b>{fmt(m.income)}</b>
-          </span>
-          <span>
-            {limit ? (left < 0 ? "预算超出" : "预算剩余") : "预算"}{" "}
-            <b>{limit ? fmt(Math.abs(left)) : "未设置"}</b>
-            <ChevronRight size={14} />
-          </span>
-        </button>
-        {!!limit && (
-          <div className="allowance">
-            <progress
-              max={ctx.hidden ? 1 : limit}
-              value={ctx.hidden ? 0 : Math.max(0, m.expense)}
-            />
-            <small>
-              {left >= 0 && month >= today.slice(0, 7)
-                ? "日均可用 " + fmt(Math.floor(left / remaining))
-                : "月预算 " + fmt(limit)}
-            </small>
-          </div>
-        )}
-      </section>
-      {ctx.active === false && (
-        <button className="notice" onClick={() => open("设置")}>
-          自动识别已暂停 · 管理权限
-        </button>
-      )}
-      {!!pending.length && (
-        <button className="notice" onClick={() => open("待核对")}>
-          待核对 {pending.length} 笔 · 疑似重复{" "}
-          {pending.filter((t) => t.match || t.pending === "疑似重复").length} 笔
-        </button>
-      )}
-      <Lens className="quick" id="quickLens">
-        <div className="chips">
-          <button onClick={() => open("周期账单")}>
-            <CalendarDays size={16} />
-            周期账单 {plans.length || ""}
-          </button>
-          {data.templates.map(({ entry, id }) => (
-            <button
-              key={id}
-              onPointerDown={() => {
-                held.current = false;
-                timer.current = setTimeout(() => {
-                  held.current = true;
-                  edit({ ...entry, date: today });
-                }, 520);
-              }}
-              onPointerCancel={() => clearTimeout(timer.current)}
-              onPointerUp={() => clearTimeout(timer.current)}
-              onClick={() => {
-                if (held.current) return;
-                const tx = {
-                  ...entry,
-                  id: uid(),
-                  date: today,
-                  time: new Date().toTimeString().slice(0, 5),
-                };
-                run(
-                  () => save([["transactions", tx, "add"]]),
-                  "已入账",
-                  () => save([["transactions", tx.id, "delete"]]),
-                );
-              }}
-            >
-              {entry.merchant} {fmt(amount(entry))}
-            </button>
-          ))}
-          <button onClick={() => edit({ mode: "template" })}>
-            <Plus size={16} />
-            模板
-          </button>
-        </div>
-      </Lens>
-      <div className="line ticketHeading">
-        <h2 className="grow">每日小票</h2>
-        {groups.length > 1 && (
-          <button onClick={() => setFan(!fan)}>{fan ? "列表" : "票扇"}</button>
-        )}
-        <button onClick={() => open("全部流水")}>
-          全部流水 <ChevronRight size={16} />
-        </button>
-      </div>
-      {!groups.length && (
-        <div className="empty">
-          <ReceiptText size={38} />
-          <h2>本月暂无流水</h2>
-          <div className="line">
-            <button onClick={() => open("导入与备份")}>导入账单</button>
-            <button className="primary" onClick={() => edit()}>
-              记第一笔
-            </button>
-          </div>
-        </div>
-      )}
-      {fan && (
-        <div className="fan">
-          {groups.slice(0, 3).map(([date, list]) => (
-            <button key={date} onClick={() => open("当日账单", date)}>
-              {date.slice(5)}
-              <b>{fmt(totals(list).expense)}</b>
-            </button>
-          ))}
-        </div>
-      )}
-      {groups.map(([date, list], i) => (
-        <Ticket key={date} ctx={ctx} date={date} items={list} expanded={!i} />
-      ))}
-    </>
-  );
-}
-
 export function Calendar({ ctx }) {
   const { items, month, days, today, open, data, hidden } = ctx;
   const grouped = groupBy(items, (t) => t.date);
   const [waves, wave] = useState([]);
+  const [annual, setAnnual] = useState(false);
+  const year = month.slice(0, 4);
+  const monthGroups = groupBy(
+    ctx.rows.filter((t) => !t.pending && t.date.startsWith(year)),
+    (t) => t.date.slice(0, 7),
+  );
+  if (annual)
+    return (
+      <div className="unfold">
+        <div className="line">
+          <h1>{year}年</h1>
+          <button className="positive" onClick={() => setAnnual(false)}>
+            月视图
+          </button>
+        </div>
+        <small>全年净支出</small>
+        <h1>¥ {ctx.fmt(totals([...monthGroups.values()].flat()).expense)}</h1>
+        <div className="year-grid">
+          {Array.from({ length: 12 }, (_, i) => {
+            const key = year + "-" + pad(i + 1),
+              tx = monthGroups.get(key) || [],
+              marked = new Set(tx.map((t) => Number(t.date.slice(-2))));
+            const first = new Date(+year, i, 1),
+              length = new Date(+year, i + 1, 0).getDate();
+            return (
+              <button
+                key={key}
+                aria-pressed={key === month}
+                onClick={() => {
+                  ctx.setMonth(key);
+                  setAnnual(false);
+                }}
+              >
+                <strong>{i + 1}月</strong>
+                <span>
+                  {Array.from({ length }, (_, d) => (
+                    <i
+                      key={d}
+                      style={{
+                        gridColumnStart:
+                          d === 0 ? ((first.getDay() + 6) % 7) + 1 : undefined,
+                      }}
+                      className={marked.has(d + 1) ? "booked" : ""}
+                    />
+                  ))}
+                </span>
+                <small>{tx.length ? ctx.fmt(totals(tx).expense) : "—"}</small>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    );
   const start = (new Date(month + "-01T12:00").getDay() + 6) % 7;
   return (
     <>
+      <div className="line calendar-heading">
+        <div>
+          <small>本月净支出</small>
+          <h1>¥ {ctx.fmt(totals(items).expense)}</h1>
+        </div>
+        <button onClick={() => setAnnual(true)}>
+          <CalendarDays size={17} />
+          年视图
+        </button>
+      </div>
       <section className="calendar">
         {"一二三四五六日".split("").map((d) => (
           <small key={d}>{d}</small>
@@ -244,10 +157,18 @@ export function Calendar({ ctx }) {
         {Array.from({ length: days }, (_, i) => {
           const date = month + "-" + pad(i + 1),
             list = grouped.get(date) || [],
-            total = totals(list);
+            total = totals(list),
+            plan = data.plans.find((p) => !p.paused && p.next === date),
+            leading =
+              list.reduce(
+                (best, t) => (!best || amount(t) > amount(best) ? t : best),
+                null,
+              ) || plan?.entry,
+            cat = ctx.category(leading?.category);
           return (
             <button
               key={date}
+              aria-label={date}
               className={date === today ? "today" : ""}
               onClick={(e) => {
                 const box = e.currentTarget.getBoundingClientRect(),
@@ -263,7 +184,16 @@ export function Calendar({ ctx }) {
                 open("当日账单", date);
               }}
             >
-              {i + 1}
+              <span className="date-face">
+                {cat && !hidden ? (
+                  <span style={{ color: cat.color }}>
+                    <CategoryGlyph category={cat} size={20} />
+                  </span>
+                ) : (
+                  i + 1
+                )}
+              </span>
+              {cat && !hidden && <span className="day-number">{i + 1}</span>}
               <small>
                 {!list.length
                   ? ""
@@ -274,9 +204,7 @@ export function Calendar({ ctx }) {
                       : total.expense / 100}
               </small>
               {total.income > 0 && <i />}
-              {data.plans.some((p) => !p.paused && p.next === date) && (
-                <i className="planned" />
-              )}
+              {plan && <i className="planned" />}
             </button>
           );
         })}
@@ -298,191 +226,10 @@ export function Calendar({ ctx }) {
   );
 }
 
-export function AccountEditor({ ctx, account }) {
-  const [name, set] = useState(account?.name || ""),
-    [debt, setDebt] = useState(account?.debt || false),
-    [value, input] = useState(String(Math.abs(account?.opening || 0) / 100));
-  return (
-    <div className="stack">
-      <input
-        placeholder="账户名称"
-        maxLength={32}
-        value={name}
-        onChange={(e) => set(e.target.value)}
-      />
-      <div className="segments">
-        <button
-          disabled={!!account}
-          aria-pressed={!debt}
-          onClick={() => setDebt(false)}
-        >
-          资产
-        </button>
-        <button
-          disabled={!!account}
-          aria-pressed={debt}
-          onClick={() => setDebt(true)}
-        >
-          负债
-        </button>
-      </div>
-      <label>
-        {debt ? "期初欠款" : "期初余额"}
-        <input
-          inputMode="decimal"
-          value={value}
-          onChange={(e) => input(e.target.value)}
-        />
-      </label>
-      <button
-        className="primary"
-        onClick={() =>
-          ctx.run(async () => {
-            if (!name.trim() || cents(value) < 0)
-              throw Error("检查账户名称与金额");
-            await ctx.save([
-              [
-                "accounts",
-                {
-                  id: account?.id || uid(),
-                  name: name.trim(),
-                  opening: cents(value) * (debt ? -1 : 1),
-                  debt,
-                },
-              ],
-            ]);
-            ctx.close();
-          })
-        }
-      >
-        保存账户
-      </button>
-    </div>
-  );
-}
-
-function Card({ a, ctx }) {
-  const [drag, set] = useState(0),
-    [peek, reveal] = useState(false),
-    [expanded, toggle] = useState(false);
-  const start = useRef(),
-    dragged = useRef(false);
-  useEffect(() => {
-    const hide = () => {
-      reveal(false);
-      set(0);
-    };
-    const timeout = setTimeout(hide, 10000);
-    document.addEventListener("visibilitychange", hide);
-    return () => {
-      clearTimeout(timeout);
-      document.removeEventListener("visibilitychange", hide);
-    };
-  }, [peek]);
-  const list = ctx.rows.filter(
-    (t) => !t.pending && (t.account === a.id || t.to === a.id),
-  );
-  const show = peek && !ctx.hidden;
-  return (
-    <article
-      className={
-        "bank " + (a.debt ? "debt" : "") + (expanded ? " expanded" : "")
-      }
-    >
-      <div className="line">
-        <button className="grow" onClick={() => toggle(!expanded)}>
-          <WalletCards />
-          {a.name}
-        </button>
-        <button title="编辑账户" onClick={() => ctx.open("编辑账户", a)}>
-          <Settings2 />
-        </button>
-      </div>
-      <small>{a.debt ? "负债账户 · 账户净值" : "可用余额"}</small>
-      <button
-        className="film"
-        aria-label="临时显示余额"
-        style={{ "--drag": drag + "px" }}
-        onPointerDown={(e) => {
-          dragged.current = false;
-          start.current = e.clientX;
-          e.currentTarget.setPointerCapture(e.pointerId);
-        }}
-        onPointerMove={(e) => {
-          if (start.current != null)
-            set(Math.max(0, start.current - e.clientX));
-        }}
-        onPointerCancel={() => {
-          start.current = null;
-          set(0);
-        }}
-        onPointerUp={(e) => {
-          dragged.current = drag > 5;
-          if (drag > e.currentTarget.offsetWidth * 0.4 && !ctx.hidden)
-            reveal(true);
-          start.current = null;
-          set(0);
-        }}
-        onClick={() => {
-          if (!ctx.hidden && !dragged.current) reveal(!show);
-          dragged.current = false;
-        }}
-      >
-        {show ? "¥ " + ctx.fmt(balance(a, list)) : "••••  ••••"}
-        {show ? <EyeOff /> : <Eye />}
-      </button>
-      {expanded && <Rows ctx={ctx} items={list} />}
-    </article>
-  );
-}
-export function Wallet({ ctx }) {
-  const accounts = ctx.data.accounts;
-  return (
-    <>
-      <div className="assets">
-        <div>
-          <small>净资产</small>
-          <h1>¥ {ctx.fmt(sum(accounts, (a) => balance(a, ctx.rows)))}</h1>
-        </div>
-        <button title="添加账户" onClick={() => ctx.open("添加账户")}>
-          <Plus />
-        </button>
-      </div>
-      <Lens className="quick" id="walletLens">
-        <div className="chips">
-          {["转账", "还款", "周期账单"].map((s, i) => (
-            <button
-              key={s}
-              onClick={() =>
-                i === 2
-                  ? ctx.open(s)
-                  : ctx.edit({ type: i ? "repay" : "transfer" })
-              }
-            >
-              {s}
-            </button>
-          ))}
-        </div>
-      </Lens>
-      <div className="deck">
-        {accounts.map((a) => (
-          <Card key={a.id + String(ctx.hidden)} a={a} ctx={ctx} />
-        ))}
-      </div>
-      {!accounts.length && (
-        <button className="primary" onClick={() => ctx.open("添加账户")}>
-          添加首个账户
-        </button>
-      )}
-      <button onClick={() => ctx.open("全部流水", { account: "none" })}>
-        未分配账户 · {ctx.rows.filter((t) => !t.account && !t.pending).length}{" "}
-        笔
-      </button>
-    </>
-  );
-}
+const ExpensePie = lazy(() => import("./ExpensePie"));
 
 export function Report({ ctx }) {
+  const [pie, setPie] = useState(true);
   const [yearly, select] = useState(false);
   const { rows, month, fmt, category, open, today } = ctx;
   const prefix = yearly ? month.slice(0, 4) : month;
@@ -508,6 +255,29 @@ export function Report({ ctx }) {
   ]
     .map(([id, l]) => [id, totals(l).expense])
     .sort((a, b) => b[1] - a[1]);
+  const slices = list
+    .filter(([, n]) => n > 0)
+    .map(([id, value]) => {
+      const cat = category(id);
+      return {
+        id,
+        value,
+        category: cat,
+        name: cat?.name || "其他",
+        color: cat?.color || "#808895",
+      };
+    });
+  const total = slices.reduce((sum, d) => sum + d.value, 0);
+  const openCategory = (id) =>
+    open("全部流水", {
+      category: id,
+      from: prefix + "-01" + (yearly ? "-01" : ""),
+      until: today.startsWith(prefix)
+        ? today
+        : yearly
+          ? prefix + "-12-31"
+          : prefix + "-" + String(ctx.days).padStart(2, "0"),
+    });
   const max = Math.max(1, ...list.map((i) => Math.abs(i[1])));
   return (
     <>
@@ -519,7 +289,7 @@ export function Report({ ctx }) {
           年报
         </button>
       </div>
-      <section className="summary">
+      <section className="summary report-summary">
         <small>{prefix} · 净支出</small>
         <strong>¥ {fmt(stats.expense)}</strong>
         <p>
@@ -529,27 +299,64 @@ export function Report({ ctx }) {
           收入 {fmt(stats.income)} · 净流量 {fmt(stats.net)}
         </div>
       </section>
-      <h2>分类净支出</h2>
+      <div className="line">
+        <h2 className="grow">分类净支出</h2>
+        <div className="segments">
+          <button
+            title="扇形图"
+            aria-pressed={pie}
+            onClick={() => setPie(true)}
+          >
+            <ChartPie size={19} />
+          </button>
+          <button
+            title="条形图"
+            aria-pressed={!pie}
+            onClick={() => setPie(false)}
+          >
+            <ChartBar size={19} />
+          </button>
+        </div>
+      </div>
+      {pie && !ctx.hidden && list.length > 0 && (
+        <Suspense fallback={<small>加载中…</small>}>
+          <ExpensePie
+            key={prefix}
+            data={slices}
+            fmt={fmt}
+            openCategory={openCategory}
+          />
+          {total > 0 && list.some(([, n]) => n < 0) && (
+            <small>占比仅统计净支出为正的分类</small>
+          )}
+        </Suspense>
+      )}
       {!list.length && <small>暂无支出</small>}
       {list.map(([id, n]) => (
         <button
-          className="bar"
+          className={pie ? "bar pie-row" : "bar"}
           key={id}
-          onClick={() =>
-            open("全部流水", {
-              category: id,
-              from: prefix + "-01" + (yearly ? "-01" : ""),
-              until: prefix + (yearly ? "-12-31" : "-31"),
-            })
-          }
+          onClick={() => openCategory(id)}
         >
-          <span>{category(id)?.name || "其他"}</span>
+          <span className="flex items-center gap-2">
+            <i
+              className="h-2.5 w-2.5 shrink-0 rounded-full"
+              style={{ background: category(id)?.color || "#808895" }}
+            />
+            <CategoryGlyph category={category(id)} size={24} />
+            {category(id)?.name || "其他"}
+            {pie && !ctx.hidden && n > 0 && (
+              <small>{((n / total) * 100).toFixed(1)}%</small>
+            )}
+          </span>
           <b>{fmt(n)}</b>
-          <progress
-            style={{ "--tint": category(id)?.color }}
-            value={ctx.hidden ? 0 : Math.abs(n)}
-            max={ctx.hidden ? 1 : max}
-          />
+          {!pie && (
+            <progress
+              style={{ "--tint": category(id)?.color }}
+              value={ctx.hidden ? 0 : Math.abs(n)}
+              max={ctx.hidden ? 1 : max}
+            />
+          )}
         </button>
       ))}
       <button onClick={() => open("预算")}>

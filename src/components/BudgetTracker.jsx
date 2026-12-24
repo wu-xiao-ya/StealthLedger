@@ -1,3 +1,4 @@
+import {CategoryImage} from "./CategoryImage";
 import { useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 
@@ -34,7 +35,7 @@ export default function BudgetTracker({ budgets, categories, onSetBudget, onDele
 
   const getCatInfo = (catId) => {
     const cat = categories.find((c) => c.id === catId);
-    return cat ? { name: cat.name, icon: ICON_MAP[cat.icon] || '📌', color: cat.color } : { name: catId, icon: '📌', color: '#94a3b8' };
+    return cat ? { image:cat.image, name: cat.name, icon: ICON_MAP[cat.icon] || '📌', color: cat.color } : { name: catId, icon: '📌', color: '#94a3b8' };
   };
 
   return (
@@ -60,7 +61,7 @@ export default function BudgetTracker({ budgets, categories, onSetBudget, onDele
             >
               <option value="">选择分类</option>
               {expenseCats.map((cat) => (
-                <option key={cat.id} value={cat.id}>{ICON_MAP[cat.icon] || '📌'} {cat.name}</option>
+                <option key={cat.id} value={cat.id}>{cat.image ? '' : ICON_MAP[cat.icon] || '📌'} {cat.name}</option>
               ))}
             </select>
           </div>
@@ -113,7 +114,7 @@ export default function BudgetTracker({ budgets, categories, onSetBudget, onDele
               return (
                 <div key={b.id} className="flex items-center gap-3">
                   <div className="w-10 h-10 rounded-xl flex items-center justify-center text-lg" style={{ backgroundColor: info.color + '18' }}>
-                    {info.icon}
+                    <CategoryImage category={info}>{info.icon}</CategoryImage>
                   </div>
                   <div className="flex-1">
                     <div className="text-sm font-medium text-[var(--ink)]">{info.name}</div>

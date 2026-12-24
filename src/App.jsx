@@ -1,6 +1,13 @@
 import { Lens } from "./components/Lens";
 import { useState, useEffect, useMemo, useRef } from "react";
 import {
+  Archive,
+  Tags,
+  FolderDown,
+  Notebook,
+  ChartPie,
+  Repeat,
+  ShieldCheck,
   House,
   CalendarDays,
   Wallet,
@@ -25,14 +32,9 @@ import {
   totals,
   cents,
 } from "./services/ledger";
-import {
-  Overview,
-  Calendar,
-  Wallet as Cards,
-  AccountEditor,
-  Plans,
-  Report,
-} from "./components/Views";
+import { Calendar, Plans, Report } from "./components/Views";
+import { Overview } from "./components/Home";
+import { Wallet as Cards, AccountEditor } from "./components/Wallet";
 import { Editor, Rows } from "./components/Entries";
 import { History } from "./components/History";
 import { Search, DataTools } from "./components/DataTools";
@@ -56,40 +58,56 @@ function Preferences({ ctx }) {
     });
   return (
     <div className="stack preferences">
-      <label>
-        外观
-        <select
-          value={options.theme || "system"}
-          onChange={(e) => update("theme", e.target.value)}
-        >
-          <option value="system">跟随系统</option>
-          <option value="light">浅色</option>
-          <option value="dark">深色</option>
-        </select>
-      </label>
-      {Object.entries({
-        still: "减少动态效果",
-        plain: "减少透明度与折射",
-        private: "默认隐藏金额",
-      }).map(([k, v]) => (
-        <label className="line" key={k}>
-          <span className="grow">{v}</span>
-          <input
-            type="checkbox"
-            checked={!!options[k]}
-            onChange={(e) => update(k, e.target.checked)}
-          />
+      <section>
+        <label>
+          外观
+          <select
+            value={options.theme || "system"}
+            onChange={(e) => update("theme", e.target.value)}
+          >
+            <option value="system">跟随系统</option>
+            <option value="light">浅色</option>
+            <option value="dark">深色</option>
+          </select>
         </label>
-      ))}
-      <button onClick={() => open("历史账单检查")}>
-        一键检查历史账单 <ChevronRight size={16} />
-      </button>
-      {["全部流水", "导入与备份", "分类管理", "预算", "周期账单"].map((s) => (
-        <button key={s} onClick={() => open(s)}>
-          {s}
-          <ChevronRight size={16} />
+        {Object.entries({
+          still: "减少动态效果",
+          plain: "减少透明度与折射",
+          private: "默认隐藏金额",
+        }).map(([k, v]) => (
+          <label className="line" key={k}>
+            <span className="grow">{v}</span>
+            <input
+              type="checkbox"
+              checked={!!options[k]}
+              onChange={(e) => update(k, e.target.checked)}
+            />
+          </label>
+        ))}
+      </section>
+      <section>
+        <button onClick={() => open("历史账单检查")}>
+          <ShieldCheck />
+          一键检查历史账单 <ChevronRight size={16} />
         </button>
-      ))}
+        {["全部流水", "导入与备份", "分类管理", "预算", "周期账单"].map(
+          (s, i) => {
+            const Icon = [Notebook, FolderDown, Tags, ChartPie, Repeat][i];
+            return (
+              <button key={s} onClick={() => open(s)}>
+                <Icon />
+                {s}
+                <ChevronRight size={16} />
+              </button>
+            );
+          },
+        )}
+      </section>
+      {data.templates.length > 0 && (
+        <h2>
+          <Archive size={16} /> 模板
+        </h2>
+      )}
       {data.templates.map((t) => (
         <button
           key={t.id}
@@ -126,7 +144,11 @@ function Preferences({ ctx }) {
 }
 function Sheet({ ctx, title, arg }) {
   const { data, rows, save, run, fmt, edit } = ctx;
-  const cat = (c) => run(() => save([["categories", c]]));
+  const cat = (c, saved) =>
+    run(async () => {
+      await save([["categories", c]]);
+      saved?.();
+    });
   switch (title) {
     case "设置":
       return <Preferences ctx={ctx} />;
@@ -319,6 +341,8 @@ export default function App() {
     setMonth(localDay(new Date(year, m - 1 + n, 1)).slice(0, 7));
   const ctx = {
     ...ledger,
+    shift,
+    setMonth,
     data,
     items,
     today,
@@ -354,59 +378,66 @@ export default function App() {
       }
     >
       <main data-page={page}>
-        <header className="line">
-          {page === 3 ? (
-            <h2 className="grow">钱包</h2>
-          ) : (
-            <Lens id="monthLens" className="date">
-              <button title="上月" onClick={() => shift(-1)}>
-                <ChevronLeft size={17} />
+        {page !== 0 && (
+          <header className="line">
+            {page === 3 ? (
+              <h2 className="grow">钱包</h2>
+            ) : (
+              <Lens id="monthLens" className="date">
+                <button title="上月" onClick={() => shift(-1)}>
+                  <ChevronLeft size={17} />
+                </button>
+                <button onClick={() => setMonth(today.slice(0, 7))}>
+                  {year} 年 {m} 月
+                </button>
+                <button title="下月" onClick={() => shift(1)}>
+                  <ChevronRight size={17} />
+                </button>
+              </Lens>
+            )}
+            <Lens id="toolsLens" className="tools">
+              <button title="隐藏或显示金额" onClick={ctx.toggleHidden}>
+                {hidden ? <EyeOff /> : <Eye />}
               </button>
-              <button onClick={() => setMonth(today.slice(0, 7))}>
-                {year} 年 {m} 月
-              </button>
-              <button title="下月" onClick={() => shift(1)}>
-                <ChevronRight size={17} />
+
+              <button title="设置" onClick={() => open("设置")}>
+                <Settings />
               </button>
             </Lens>
-          )}
-          <Lens id="toolsLens" className="tools">
-            <button title="隐藏或显示金额" onClick={ctx.toggleHidden}>
-              {hidden ? <EyeOff /> : <Eye />}
-            </button>
-            <button title="搜索" onClick={() => open("全部流水")}>
-              <Magnifier />
-            </button>
-            <button title="设置" onClick={() => open("设置")}>
-              <Settings />
-            </button>
-          </Lens>
-        </header>
+          </header>
+        )}
         <Page ctx={ctx} />
       </main>
-      <Lens className="dock" id="dockLens">
-        <nav style={{ "--page": page }}>
-          {tabs.map(([title, Icon], i) => (
-            <button
-              key={title}
-              className={i === 2 ? "add" : ""}
-              aria-label={title}
-              aria-current={page === i}
-              onClick={() => {
-                if (i === 2) return ctx.edit();
-                scroll.current[page] = scrollY;
-                go(i);
-                requestAnimationFrame(() =>
-                  scrollTo(0, scroll.current[i] || 0),
-                );
-              }}
-            >
-              <Icon size={i === 2 ? 28 : 21} />
-              {i !== 2 && title}
-            </button>
-          ))}
-        </nav>
-      </Lens>
+      <div className="nav-wrap">
+        <Lens className="dock" id="dockLens">
+          <nav style={{ "--page": page }}>
+            {tabs.map(([title, Icon], i) => (
+              <button
+                key={title}
+                className={i === 2 ? "add" : ""}
+                aria-label={title}
+                aria-current={page === i}
+                onClick={() => {
+                  if (i === 2) return ctx.edit();
+                  scroll.current[page] = scrollY;
+                  go(i);
+                  requestAnimationFrame(() =>
+                    scrollTo(0, scroll.current[i] || 0),
+                  );
+                }}
+              >
+                <Icon size={i === 2 ? 28 : 21} />
+                {i !== 2 && title}
+              </button>
+            ))}
+          </nav>
+        </Lens>
+        <Lens className="search-lens" id="searchLens">
+          <button title="搜索" onClick={() => open("全部流水")}>
+            <Magnifier size={22} />
+          </button>
+        </Lens>
+      </div>
       {sheet && (
         <div
           className="shade"
@@ -427,7 +458,7 @@ export default function App() {
                 <X />
               </button>
             </header>
-            <Sheet ctx={ctx} {...sheet} />
+            <Sheet ctx={ctx} title={sheet.title} arg={sheet.arg} />
           </section>
         </div>
       )}

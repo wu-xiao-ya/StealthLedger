@@ -1,33 +1,28 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { MatchInfo, PaymentInfo } from "./History";
+import { CategoryGlyph } from "./CategoryGlyph";
 import {
   checkSnapshot,
   decisionChanges,
   scanHistory,
 } from "../services/history";
+import { calculate, pressKey } from "../services/calculator";
 import {
-  Utensils,
-  ShoppingBag,
-  TrainFront,
-  Coffee,
-  HeartPulse,
-  House,
-  GraduationCap,
-  Gamepad2,
-  Zap,
-  Smartphone,
-  Briefcase,
   Delete,
   Trash2,
   ChevronDown,
-  ArrowDownLeft,
-  ArrowUpRight,
   ArrowLeftRight,
   ReceiptText,
+  Pencil,
+  Undo2,
+  Plus,
+  Minus,
+  Equal,
+  Check,
+  X,
 } from "lucide-react";
 import {
   amount,
-  cents,
   kinds,
   localDay,
   uid,
@@ -36,53 +31,183 @@ import {
   sum,
   platform,
 } from "../services/ledger.js";
-const symbols = {
-  food: Utensils,
-  shopping: ShoppingBag,
-  transport: TrainFront,
-  entertainment: Gamepad2,
-  health: HeartPulse,
-  housing: House,
-  education: GraduationCap,
-  utilities: Zap,
-  communication: Smartphone,
-  salary: Briefcase,
-};
+import "./entries.css";
+
+function refundDraft(row, returned) {
+  return {
+    type: "refund",
+    merchant: row.merchant,
+    original: row.id,
+    account: row.account,
+    amount: (amount(row) - returned) / 100,
+  };
+}
+
+function removeRow(ctx, row, snapshot, afterDelete) {
+  ctx.run(async () => {
+    if (ctx.rows.some((r) => r.original === row.id))
+      throw Error("请先删除关联退款");
+    if (!confirm("移除此记录？已生成的周期不会再次补记。")) return;
+    await ctx.save((current) => {
+      checkSnapshot(snapshot, current);
+      return [["transactions", row.id, "delete"]];
+    });
+    afterDelete();
+  });
+}
+
+function Receipt({ ctx, row, open, show }) {
+  const gesture = useRef(null);
+  const actions = useRef(null);
+  const suppressClick = useRef(false);
+  const category = ctx.category(row.category);
+  const incoming = ["income", "refund"].includes(row.type);
+  const account = ctx.account(row.account)?.name;
+  const source = platform[row.platform] || (!account && "手动");
+  const returned =
+    open && !ctx.hidden
+      ? sum(ctx.rows.filter((r) => r.original === row.id && !r.pending))
+      : 0;
+
+  function cancel() {
+    clearTimeout(gesture.current?.timer);
+    gesture.current = null;
+  }
+  useEffect(() => cancel, []);
+  useEffect(() => {
+    if (open) actions.current?.scrollIntoView({ block: "nearest" });
+  }, [open]);
+
+  function reveal() {
+    cancel();
+    suppressClick.current = true;
+    if (ctx.hidden) return ctx.fail("请先显示金额再编辑账单");
+    navigator.vibrate?.(12);
+    show(row.id);
+  }
+  function begin(e) {
+    if (e.button !== 0) return;
+    cancel();
+    suppressClick.current = false;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    gesture.current = {
+      x: e.clientX,
+      y: e.clientY,
+      timer: setTimeout(reveal, 480),
+    };
+  }
+  function move(e) {
+    const start = gesture.current;
+    if (!start) return;
+    const dx = e.clientX - start.x;
+    const dy = Math.abs(e.clientY - start.y);
+    if (dy > 14 && dy > Math.abs(dx)) return cancel();
+    if (Math.abs(dx) > 8) clearTimeout(start.timer);
+    if (dx < -38) reveal();
+    if (dx > 38) {
+      cancel();
+      suppressClick.current = true;
+      show(null);
+    }
+  }
+  return (
+    <div
+      className="receipt"
+      style={{ "--tint": category?.color || "var(--accent)" }}
+    >
+      <button
+        className="receipt-row"
+        aria-expanded={open}
+        onPointerDown={begin}
+        onPointerMove={move}
+        onPointerUp={cancel}
+        onPointerCancel={cancel}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          reveal();
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowLeft") reveal();
+          if (e.key === "Escape") show(null);
+        }}
+        onClick={(e) => {
+          if (e.detail && suppressClick.current) return;
+          if (open) show(null);
+          else ctx.edit(row);
+        }}
+      >
+        <span className="receipt-main">
+          <span className="mark">
+            {row.to ? (
+              <ArrowLeftRight size={19} />
+            ) : (
+              <CategoryGlyph category={category} size={20} />
+            )}
+          </span>
+          <span className="receipt-label">
+            <strong>{row.merchant || kinds[row.type]}</strong>
+            <small>
+              {[row.date.slice(5), row.time?.slice(0, 5)].join(" ")} ·{" "}
+              {[...new Set([source, account].filter(Boolean))].join(" · ")}
+            </small>
+          </span>
+        </span>
+        <span className="receipt-tail">
+          <b className={incoming ? "positive" : ""}>
+            {incoming ? "+" : row.to ? "" : "−"}
+            {ctx.fmt(amount(row))}
+          </b>
+          <small>
+            {row.pending ||
+              (row.type === "refund" ? "退款 · " : "") +
+                (category?.name || kinds[row.type])}
+          </small>
+        </span>
+      </button>
+      {open && !ctx.hidden && (
+        <div className="receipt-actions" ref={actions}>
+          <button onClick={() => ctx.edit(row)}>
+            <Pencil size={16} />
+            编辑
+          </button>
+          {!row.pending && row.type === "expense" && amount(row) > returned && (
+            <button onClick={() => ctx.edit(refundDraft(row, returned))}>
+              <Undo2 size={16} />
+              退款
+            </button>
+          )}
+          {!row.pending && (
+            <button
+              className="danger"
+              onClick={() => removeRow(ctx, row, ctx.data, () => show(null))}
+            >
+              <Trash2 size={16} />
+              删除
+            </button>
+          )}
+          <button aria-label="收起操作" onClick={() => show(null)}>
+            <X size={17} />
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function Rows({ ctx, items }) {
   const [limit, more] = useState(50);
-  const { edit, category, account, fmt } = ctx;
+  const [active, show] = useState(null);
   return (
     <>
-      {items.slice(0, limit).map((t) => {
-        const incoming = ["income", "refund"].includes(t.type);
-        const Icon =
-          (/咖啡/.test(t.merchant) ? Coffee : symbols[t.category]) ||
-          (incoming ? ArrowDownLeft : t.to ? ArrowLeftRight : ArrowUpRight);
-        return (
-          <button className="line" key={t.id} onClick={() => edit(t)}>
-            <span
-              className="mark"
-              style={{
-                "--tint": category(t.category)?.color || "var(--accent)",
-              }}
-            >
-              <Icon size={18} />
-            </span>
-            <span className="grow">
-              {t.merchant || kinds[t.type]}
-              <small>
-                {t.pending || category(t.category)?.name || kinds[t.type]} ·{" "}
-                {account(t.account)?.name || platform[t.platform] || "未分配"} ·{" "}
-                {t.date.slice(5)} {t.time?.slice(0, 5)}
-              </small>
-            </span>
-            <b className={incoming ? "positive" : ""}>
-              {incoming ? "+" : t.to ? "" : "−"}
-              {fmt(amount(t))}
-            </b>
-          </button>
-        );
-      })}
+      {items.slice(0, limit).map((row) => (
+        <Receipt
+          key={row.id}
+          ctx={ctx}
+          row={row}
+          open={active === row.id}
+          show={show}
+        />
+      ))}
       {items.length > limit && (
         <button onClick={() => more(limit + 50)}>更多流水</button>
       )}
@@ -122,6 +247,8 @@ export function Ticket({ ctx, date, items, expanded = false }) {
   );
 }
 export function Editor({ ctx, initial }) {
+  const editor = useRef(null);
+  const amountField = useRef(null);
   const { data, rows, run, save, close, edit, fmt } = ctx;
   const [t, set] = useState({
     type: "expense",
@@ -184,18 +311,47 @@ export function Editor({ ctx, initial }) {
       {a.name}
     </option>
   ));
-  function submit() {
+  const selected = move
+    ? null
+    : ctx.category(refund ? original?.category : t.category);
+  let preview = "";
+  try {
+    preview = fmt(calculate(value));
+  } catch {
+    // Incomplete expressions are valid while typing.
+  }
+
+  function press(key) {
+    navigator.vibrate?.(8);
+    try {
+      change(pressKey(value, key));
+      amountField.current?.animate?.(
+        [
+          { transform: "translateY(2px)", opacity: 0.75 },
+          { transform: "none", opacity: 1 },
+        ],
+        {
+          duration:
+            ctx.options.still ||
+            matchMedia("(prefers-reduced-motion: reduce)").matches
+              ? 0
+              : 150,
+        },
+      );
+    } catch (error) {
+      ctx.fail(error.message);
+    }
+  }
+  function submit(again = false) {
     run(
       async () => {
-        const c = cents(value);
+        const c = calculate(value);
         const entry = {
           ...t,
           source: t.source || "manual",
           mode: undefined,
           merchant:
-            (t.merchant || "").trim() ||
-            ctx.category(t.category)?.name ||
-            kinds[t.type],
+            (t.merchant || "").trim() || selected?.name || kinds[t.type],
           cents: c,
           amount: c / 100,
           to: move ? t.to : "",
@@ -221,7 +377,10 @@ export function Editor({ ctx, initial }) {
           if (t.id && t.type === "expense")
             for (const r of rows.filter((r) => r.original === t.id))
               changes.push(["transactions", { ...r, category: t.category }]);
-          await saveChecked(changes);
+          await saveChecked((current) => {
+            validate(entry, current.transactions, current.accounts);
+            return changes;
+          });
         } else if (mode === "template")
           await save([["templates", { id: uid(), entry }]]);
         else
@@ -237,13 +396,25 @@ export function Editor({ ctx, initial }) {
               },
             ],
           ]);
-        close();
+        if (again) {
+          change("");
+          patch({
+            merchant: "",
+            note: "",
+            time: new Date().toTimeString().slice(0, 5),
+          });
+          editor.current?.closest(".sheet")?.scrollTo(0, 0);
+        } else close();
       },
       mode === "book" ? "已入账" : "已保存",
     );
   }
   return (
-    <div className="stack">
+    <div
+      ref={editor}
+      className="stack entry-editor"
+      style={{ "--tint": selected?.color || "var(--accent)" }}
+    >
       {t.pending && (
         <aside className="stack">
           <strong>{t.pending} · 尚未计入收支</strong>
@@ -273,37 +444,58 @@ export function Editor({ ctx, initial }) {
           )}
         </aside>
       )}
-      <div className="segments">
+      <div className="segments entry-types">
         {Object.entries(kinds).map(([id, label]) => (
           <button
             key={id}
             aria-pressed={t.type === id}
-            onClick={() =>
+            onClick={() => {
+              if (id === t.type) return;
+              if (id === "refund") select("book");
               patch({
                 type: id,
                 category: id === "income" ? "other_income" : "other_expense",
-              })
-            }
+              });
+            }}
           >
             {label}
           </button>
         ))}
       </div>
-      <input
-        aria-label="金额"
-        inputMode="decimal"
-        className="number"
-        value={value}
-        placeholder="0.00"
-        onChange={(e) => change(e.target.value)}
-      />
-      <input
-        aria-label="商户"
-        placeholder="商户或用途"
-        maxLength={80}
-        value={t.merchant}
-        onChange={(e) => patch({ merchant: e.target.value })}
-      />
+      <div className="entry-amount">
+        <span key={value}>¥</span>
+        <input
+          aria-label="金额"
+          ref={amountField}
+          inputMode="decimal"
+          className="number"
+          value={value}
+          placeholder="0.00"
+          onChange={(e) => change(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === "=") {
+              e.preventDefault();
+              press("=");
+            }
+          }}
+        />
+        {/[+-]/.test(value) && preview && <output>= {preview}</output>}
+      </div>
+      <div className="pair">
+        <input
+          aria-label="商户"
+          placeholder="商户或用途"
+          maxLength={80}
+          value={t.merchant}
+          onChange={(e) => patch({ merchant: e.target.value })}
+        />
+        <input
+          aria-label="备注"
+          placeholder="备注"
+          value={t.note || ""}
+          onChange={(e) => patch({ note: e.target.value })}
+        />
+      </div>
       {refund ? (
         <select
           aria-label="关联原消费"
@@ -328,7 +520,7 @@ export function Editor({ ctx, initial }) {
         </select>
       ) : (
         !move && (
-          <div className="chips">
+          <div className="entry-categories">
             {data.categories
               .filter(
                 (c) => c.type === t.type && (!c.hidden || c.id === t.category),
@@ -336,16 +528,20 @@ export function Editor({ ctx, initial }) {
               .map((c) => (
                 <button
                   key={c.id}
+                  style={{ "--tint": c.color || "var(--accent)" }}
                   aria-pressed={c.id === t.category}
                   onClick={() => patch({ category: c.id })}
                 >
-                  {c.name}
+                  <span className="mark">
+                    <CategoryGlyph category={c} />
+                  </span>
+                  <span>{c.name}</span>
                 </button>
               ))}
           </div>
         )
       )}
-      <div className="pair">
+      <div className={move || (!t.id && !refund) ? "pair" : ""}>
         <select
           aria-label="账户"
           value={t.account || ""}
@@ -354,7 +550,7 @@ export function Editor({ ctx, initial }) {
           <option value="">{move ? "转出账户" : "账户待分配"}</option>
           {accounts}
         </select>
-        {move ? (
+        {move && (
           <select
             aria-label="目标账户"
             value={t.to || ""}
@@ -363,12 +559,18 @@ export function Editor({ ctx, initial }) {
             <option value="">目标账户</option>
             {accounts}
           </select>
-        ) : (
-          <input
-            placeholder="备注"
-            value={t.note || ""}
-            onChange={(e) => patch({ note: e.target.value })}
-          />
+        )}
+        {!t.id && !refund && (
+          <select
+            aria-label="记账方式"
+            value={mode}
+            onChange={(e) => select(e.target.value)}
+          >
+            <option value="book">记一笔</option>
+            <option value="template">保存为快捷模板</option>
+            <option value="remind">每月 · 打开应用时提醒</option>
+            <option value="auto">每月 · 到期打开应用自动入账</option>
+          </select>
         )}
       </div>
       <div className="pair">
@@ -385,59 +587,44 @@ export function Editor({ ctx, initial }) {
           onChange={(e) => patch({ time: e.target.value })}
         />
       </div>
-      {!t.id && !refund && (
-        <select
-          aria-label="记账方式"
-          value={mode}
-          onChange={(e) => select(e.target.value)}
-        >
-          <option value="book">记一笔</option>
-          <option value="template">保存为快捷模板</option>
-          <option value="remind">每月 · 打开应用时提醒</option>
-          <option value="auto">每月 · 到期打开应用自动入账</option>
-        </select>
-      )}
       <div className="keypad">
-        {"123456789.0<".split("").map((k) => (
-          <button
-            key={k}
-            onClick={() => {
-              let v = k === "<" ? value.slice(0, -1) : value + k;
-              if (/^\d{0,11}(\.\d{0,2})?$/.test(v))
-                change(v.startsWith(".") ? "0" + v : v);
-            }}
-          >
-            {k === "<" ? <Delete size={20} /> : k}
-          </button>
-        ))}
+        {"123+456-789=.0<".split("").map((key) => {
+          const Icon = { "+": Plus, "-": Minus, "=": Equal, "<": Delete }[key];
+          return (
+            <button
+              key={key}
+              aria-label={
+                { "+": "加", "-": "减", "=": "计算", "<": "退格" }[key]
+              }
+              onClick={() => press(key)}
+            >
+              {Icon ? <Icon size={21} /> : key}
+            </button>
+          );
+        })}
+        <button aria-label="清空金额" onClick={() => change("")}>
+          C
+        </button>
       </div>
-      <div className="line">
+      <div className="entry-actions">
         {t.id && (!issue || issue.blocked) && (
           <button
             aria-label="删除"
             className="danger"
-            onClick={() =>
-              run(async () => {
-                if (rows.some((r) => r.original === t.id))
-                  throw Error("请先删除关联退款");
-                if (confirm("移除此记录？已生成的周期不会再次补记。")) {
-                  await saveChecked([["transactions", t.id, "delete"]]);
-                  close();
-                }
-              })
-            }
+            onClick={() => removeRow(ctx, t, snapshot, close)}
           >
-            <Trash2 />
+            <Trash2 size={20} />
           </button>
         )}
-        <button className="primary grow" onClick={submit}>
+        {!t.id && !refund && mode === "book" && (
+          <button onClick={() => submit(true)}>再记一笔</button>
+        )}
+        <button className="primary" onClick={() => submit()}>
+          <Check size={18} />
           {t.pending
-            ? "确认独立入账 · " +
-              kinds[t.type] +
-              " " +
-              (Number(value) > 0 ? fmt(Math.round(Number(value) * 100)) : "")
+            ? "确认独立入账 · " + kinds[t.type] + " " + preview
             : mode === "book"
-              ? "保存账单"
+              ? "完成"
               : "保存设置"}
         </button>
       </div>
@@ -448,19 +635,7 @@ export function Editor({ ctx, initial }) {
         </small>
       )}
       {t.id && !t.pending && t.type === "expense" && amount(t) > returned && (
-        <button
-          onClick={() =>
-            edit({
-              type: "refund",
-              merchant: t.merchant,
-              original: t.id,
-              account: t.account,
-              amount: (amount(t) - returned) / 100,
-            })
-          }
-        >
-          登记退款
-        </button>
+        <button onClick={() => edit(refundDraft(t, returned))}>登记退款</button>
       )}
     </div>
   );
