@@ -151,7 +151,7 @@ function Preferences({ ctx }) {
           ))}
         </>
       )}
-      <small>影记离线版 · {pkg.version}</small>
+      <small>影记 · {pkg.version.split("-")[0]}</small>
     </div>
   );
 }
