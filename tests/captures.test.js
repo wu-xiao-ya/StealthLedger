@@ -61,7 +61,7 @@ test("unknown merchants book immediately and refreshes enrich a single page", ()
   const first = { ...page, pageId: "view", merchant: "unknown" };
   const data = replay([first]);
   check(data, 1, 0);
-  assert.equal(data.transactions[0].merchant, "未知商户");
+  assert.equal(data.transactions[0].merchant, "");
   const id = data.transactions[0].id;
   replay(Array.from({ length: 20 }, (_, i) => ({
     ...page, id: "refresh-" + i, pageId: first.pageId,

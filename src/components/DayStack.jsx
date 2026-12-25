@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { Eye, EyeOff, Plus, Settings } from "lucide-react";
-import { booked, localDay, totals, planOn } from "../services/ledger";
+import { booked, localDay, merchantName, totals, planOn } from "../services/ledger";
 import { reduced, spring, tick, tracker } from "../motion";
 import { CategoryGlyph } from "./CategoryGlyph";
 import "./day-stack.css";
@@ -181,7 +181,7 @@ const Paper = memo(function Paper({ item, readColor }) {
             ))}
           </span>
           <b className="home-merchant truncate">
-            {list[0].merchant || categories[0]?.name || "账单"}
+            {merchantName(list[0].merchant) || categories[0]?.name || "账单"}
             {list.length > 1 && " 等 " + list.length + " 笔"}
           </b>
           <small>

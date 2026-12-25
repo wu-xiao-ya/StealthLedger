@@ -4,6 +4,7 @@ import Papa from "papaparse";
 import { Rows } from "./Entries";
 import {
   candidate,
+  merchantName,
   cents,
   localDay,
   platform,
@@ -124,7 +125,7 @@ async function excel(ctx) {
       日期: t.date,
       时间: t.time,
       类型: kinds[t.type],
-      商户: t.merchant,
+      商户: merchantName(t.merchant),
       金额: amount(t) / 100,
       分类: ctx.category(t.category)?.name,
       账户: ctx.account(t.account)?.name,
@@ -188,7 +189,7 @@ async function parseBill(text, rows) {
         time: when.slice(11, 19) || "00:00",
         amount: cents(raw) / 100,
         source: "import",
-        merchant: read(/交易对方|商户名称/) || "未知商户",
+        merchant: read(/交易对方|商户名称/),
         platform,
       },
       rows,
@@ -292,7 +293,7 @@ export function DataTools({ ctx }) {
           </p>
           {preview.added.slice(0, 6).map((t) => (
             <small key={t.id}>
-              {t.date} · {t.merchant} {ctx.fmt(amount(t))} {t.pending}
+              {t.date} · {merchantName(t.merchant)} {ctx.fmt(amount(t))} {t.pending}
             </small>
           ))}
           <button

@@ -23,6 +23,8 @@ import {
 } from "lucide-react";
 import {
   amount,
+  draftAccount,
+  merchantName,
   kinds,
   planLabel,
   localDay,
@@ -146,7 +148,7 @@ function Receipt({ ctx, row, open, show }) {
             )}
           </span>
           <span className="receipt-label">
-            <strong>{row.merchant || kinds[row.type]}</strong>
+            <strong>{merchantName(row.merchant) || category?.name || kinds[row.type]}</strong>
             <small>
               {[row.date.slice(5), row.time?.slice(0, 5)].join(" ")} ·{" "}
               {[...new Set([source, account].filter(Boolean))].join(" · ")}
@@ -251,16 +253,16 @@ export function Editor({ ctx, initial }) {
   const editor = useRef(null);
   const amountField = useRef(null);
   const { data, rows, run, save, close, edit, fmt } = ctx;
-  const [t, set] = useState({
+  const [t, set] = useState(() => ({
     type: "expense",
     date: localDay(),
     time: new Date().toTimeString().slice(0, 5),
     category: "food",
-    account: "",
-    merchant: "",
     note: "",
     ...initial,
-  });
+    account: draftAccount(initial, data.accounts),
+    merchant: merchantName(initial?.merchant),
+  }));
   const [value, change] = useState(
     initial?.amount != null || initial?.cents != null
       ? String(amount(initial) / 100)
@@ -352,8 +354,7 @@ export function Editor({ ctx, initial }) {
           ...t,
           source: t.source || "manual",
           mode: undefined,
-          merchant:
-            (t.merchant || "").trim() || selected?.name || kinds[t.type],
+          merchant: merchantName(t.merchant) || selected?.name || kinds[t.type],
           cents: c,
           amount: c / 100,
           to: move ? t.to : "",
@@ -508,7 +509,7 @@ export function Editor({ ctx, initial }) {
             patch({
               original: r?.id,
               account: r?.account || "",
-              merchant: r?.merchant || "",
+              merchant: merchantName(r?.merchant),
             });
           }}
         >
@@ -517,7 +518,7 @@ export function Editor({ ctx, initial }) {
             .filter((r) => r.type === "expense" && r.id !== t.id && !r.pending)
             .map((r) => (
               <option key={r.id} value={r.id}>
-                {r.date} {r.merchant} {fmt(amount(r))}
+                {r.date} {merchantName(r.merchant)} {fmt(amount(r))}
               </option>
             ))}
         </select>

@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { amount, kinds, platform } from "../services/ledger";
+import { amount, kinds, merchantName, platform } from "../services/ledger";
 import {
   checkSnapshot,
   decisionChanges,
@@ -17,10 +17,11 @@ const sourceNames = {
 };
 
 export function PaymentInfo({ row, ctx }) {
+  const merchant = merchantName(row.merchant);
   const sources = new Set([row.source, ...(row.sources || [])].filter(Boolean));
   return (
     <div className="payment-info">
-      {row.merchant || "未知商户"} · {kinds[row.type]} {ctx.fmt(amount(row))}
+      {merchant && merchant + " · "}{kinds[row.type]} {ctx.fmt(amount(row))}
       <small>
         {row.date} {row.time} · {platform[row.platform]}{" "}
         {[...sources].map((s) => sourceNames[s] || s).join("、")}{" "}

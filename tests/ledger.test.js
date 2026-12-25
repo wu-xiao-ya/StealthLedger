@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  draftAccount,
+  merchantName,
   totals,
   balance,
   validate,
@@ -24,6 +26,23 @@ const lunch = {
   amount: 30,
 };
 const refund = { ...lunch, id: "b", original: "a", type: "refund", amount: 8 };
+test("default unassigned receipts to the Alipay wallet only in the editor", () => {
+  const accounts = [{ id: "a", name: "现金" }, { id: "b", name: "支付宝" }];
+  assert.equal(draftAccount(undefined, accounts), "b");
+  assert.equal(draftAccount({ ...lunch, account: "" }, accounts), "b");
+  assert.equal(draftAccount({ type: "income", account: "a" }, accounts), "a");
+  assert.equal(draftAccount({ type: "refund" }, accounts), "");
+  assert.equal(draftAccount({}, accounts.slice(0, 1)), "");
+});
+
+test("empty and legacy merchant placeholders allow a category title", () => {
+  for (const merchant of ["未知商户", " unknown ", "未知", " ", undefined]) {
+    assert.equal(merchantName(merchant), "");
+    assert.equal(candidate({ ...lunch, source: "import", merchant }, []).merchant, "");
+  }
+  assert.equal(merchantName(" 中转站 "), "中转站");
+});
+
 test("integer cents", () => {
   assert.equal(cents("0.29"), 29);
   assert.throws(() => cents("1.009"));

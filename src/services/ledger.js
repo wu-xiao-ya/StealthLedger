@@ -132,6 +132,15 @@ export function nextDate(date, anchor, period = "monthly") {
 export const isUnknownMerchant = (name) =>
   /^(unknown|未知商户|未知)?$/i.test(String(name ?? "").trim());
 
+export const merchantName = (name) =>
+  isUnknownMerchant(name) ? "" : name.trim();
+
+export function draftAccount(entry, accounts) {
+  if (entry?.account) return entry.account;
+  if (!["expense", "income"].includes(entry?.type ?? "expense")) return "";
+  return accounts.find((a) => a.name.trim() === platform.alipay)?.id ?? "";
+}
+
 const when = (t) => Date.parse(t.date + "T" + t.time);
 export function matchEvidence(a, b) {
   const sameValue = a.type === b.type && amount(a) === amount(b);
@@ -171,6 +180,7 @@ function review(t, matches, reason) {
 export function candidate(raw, rows) {
   const t = {
     ...raw,
+    merchant: merchantName(raw.merchant),
     cents: cents(raw.amount),
     category:
       raw.type === "income"

@@ -1,5 +1,5 @@
 import {
-  cents, isUnknownMerchant, matchEvidence, reconcileCapture, uid, validDate,
+  cents, matchEvidence, reconcileCapture, uid, validDate,
 } from "./ledger.js";
 import { reference } from "./reference.js";
 
@@ -23,7 +23,6 @@ function normalize(raw) {
   if (!fields.confidence)
     fields.confidence = source === "notification" ? "low" : "high";
   if (!["high", "low"].includes(fields.confidence)) throw Error("可信度无效");
-  if (isUnknownMerchant(fields.merchant)) fields.merchant = "未知商户";
   return {
     ...fields, date, time, platform, type, source, amount: Number(raw.amount),
     capturedAt: Number.isSafeInteger(capturedAt) ? capturedAt : undefined,
